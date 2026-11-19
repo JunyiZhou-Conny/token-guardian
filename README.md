@@ -10,7 +10,6 @@ countdown to the reset:
 | --- | --- | --- |
 | Claude Code | 5-hour window, weekly window (and weekly Opus when reported) | Built, tested with synthetic data |
 | Codex (ChatGPT plan) | 5-hour window, weekly window | Built, tested with synthetic data |
-| Cursor | Included usage for the current period | Next milestone |
 | Tokens and API-equivalent cost | Today and this week | Planned (via [ccusage](https://ccusage.com)) |
 
 ![Token Guardian showing demo data](docs/screenshot-demo.png)
@@ -33,7 +32,7 @@ A gauge icon and a percentage appear in the menu bar. Click it to open the usage
 for **Refresh now** and **Quit**. The menu-bar number is your most-used window across all tools.
 
 On macOS, Claude Code keeps its sign-in in the Keychain item "Claude Code-credentials", which Token
-Monitor reads with the built-in `security` tool. macOS may ask whether to allow that; choose
+Guardian reads with the built-in `security` tool. macOS may ask whether to allow that; choose
 **Always Allow** so later refreshes stay quiet. If access is denied, the Claude card says so instead of
 showing numbers. *(Whether and how this prompt appears still needs a real-Mac check.)*
 
@@ -90,7 +89,7 @@ be checked on a Mac with real accounts.
 
 1. ~~Menu-bar skeleton~~ and ~~Claude Code limits~~
 2. ~~Codex limits~~
-3. Cursor limits (read Cursor's local sign-in)
+3. ~~Cursor limits~~ (dropped: not pursuing Cursor)
 4. Tokens used and API-equivalent cost, today and this week
 5. Double-click launcher, real-Mac checklist, polish
 

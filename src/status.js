@@ -7,8 +7,6 @@ const { fetchCodexLimits } = require("./providers/codex");
 const PROVIDERS = [
   ["claude", fetchClaudeLimits],
   ["codex", fetchCodexLimits],
-  // Cursor arrives in the next milestone.
-  ["cursor", async (deps) => providerResult("cursor", { status: STATUS.notBuilt }, deps.now)],
 ];
 
 // One provider failing never hides the others.

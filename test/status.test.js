@@ -20,7 +20,6 @@ test("returns one card per provider even when nothing is signed in", async () =>
   assert.deepEqual(status.providers.map((p) => [p.provider, p.status]), [
     ["claude", "notConfigured"],
     ["codex", "notConfigured"],
-    ["cursor", "notBuilt"],
   ]);
   assert.equal(status.generatedAt, new Date(now()).toISOString());
 });
@@ -39,7 +38,6 @@ test("one failing provider does not hide the others", async () => {
   assert.deepEqual(status.providers.map((p) => [p.provider, p.status]), [
     ["claude", "notConfigured"],
     ["codex", "unavailable"],
-    ["cursor", "notBuilt"],
   ]);
   assert.equal(status.providers[1].detail, "unexpected error");
 });
@@ -47,5 +45,5 @@ test("one failing provider does not hide the others", async () => {
 test("demo data is labeled as demo", () => {
   const status = demoStatus(now);
   assert.equal(status.demo, true);
-  assert.ok(status.providers.every((p) => p.source === "demo" || p.status === "notBuilt"));
+  assert.ok(status.providers.every((p) => p.source === "demo"));
 });

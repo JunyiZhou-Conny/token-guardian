@@ -14,7 +14,6 @@ function demoStatus(now = Date.now) {
         windows: [win("5-hour", 42, at(2.3)), win("Weekly", 61, at(76))] },
       { provider: "codex", status: "ok", plan: "Plus", source: "demo", detail: null, fetchedAt,
         windows: [win("5-hour", 13, at(4.1)), win("Weekly", 27, at(130))] },
-      { provider: "cursor", status: "notBuilt", plan: null, source: null, detail: null, fetchedAt, windows: [] },
     ],
   };
 }

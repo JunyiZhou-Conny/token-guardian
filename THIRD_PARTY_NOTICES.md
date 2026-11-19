@@ -2,13 +2,12 @@
 
 ## Javis603/token-monitor
 
-Token Monitor's provider approach (which local sign-in to read, which usage endpoint to call, and
+Token Guardian's provider approach (which local sign-in to read, which usage endpoint to call, and
 how to label the windows) is adapted from [Javis603/token-monitor](https://github.com/Javis603/token-monitor),
 written fresh rather than copied. Relevant upstream commits:
 
 - `b01f2f33` — Claude and Codex limits (Claude OAuth usage endpoint, Codex app-server RPC)
 - `cc79febc` — Codex limits over ChatGPT's usage endpoint
-- `b8303bbe`, `3e82f76a` — Cursor limits and reading Cursor's local sign-in (planned here)
 
 ```
 MIT License
