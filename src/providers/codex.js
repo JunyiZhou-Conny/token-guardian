@@ -8,7 +8,7 @@
 // JSON-RPC (`account/rateLimits/read`); the CLI manages its own sign-in. We never start the CLI to
 // work around a rejected sign-in, and auth.json is never rewritten. Neither interface is a
 // documented public API.
-// Approach adapted from Javis603/token-guardian (MIT), commits b01f2f33 and cc79febc.
+// Approach adapted from Javis603/token-monitor (MIT), commits b01f2f33 and cc79febc.
 
 const fs = require("node:fs/promises");
 const { existsSync } = require("node:fs");
