@@ -114,10 +114,16 @@ async function fetchViaHttp(auth, { fetch, now }) {
   return { status: STATUS.ok, windows, plan: planLabel(body?.plan_type) };
 }
 
+const DESKTOP_CODEX = [
+  "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+  "/Applications/Codex.app/Contents/Resources/codex",
+];
+
 function codexCommands({ env, platform, exists }) {
   if (env.TOKEN_GUARDIAN_CODEX_COMMAND) return [env.TOKEN_GUARDIAN_CODEX_COMMAND];
-  const app = "/Applications/Codex.app/Contents/Resources/codex";
-  return [platform === "darwin" && exists(app) ? app : null, "codex"].filter(Boolean);
+  // Codex ships inside the ChatGPT desktop app now; older installs had a separate Codex.app.
+  const apps = platform === "darwin" ? DESKTOP_CODEX.filter((file) => exists(file)) : [];
+  return [...apps, "codex"];
 }
 
 // Apps opened from Finder get a minimal PATH; add the usual CLI install locations.
