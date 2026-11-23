@@ -62,8 +62,17 @@ function createRefresher({
     return inFlight;
   }
 
+  // Merge late-arriving fields (e.g. a log scan that outlived its deadline) into the latest status.
+  function amend(fields) {
+    if (!latest) return null;
+    latest = { ...latest, ...fields };
+    onUpdate(latest);
+    return latest;
+  }
+
   return {
     refresh,
+    amend,
     stop: () => clearTimer(timer),
     get latest() { return latest; },
   };

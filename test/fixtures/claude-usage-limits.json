@@ -1,0 +1,14 @@
+{
+  "five_hour": { "utilization": 5, "resets_at": "2026-10-31T14:00:00+00:00" },
+  "seven_day": null,
+  "seven_day_opus": null,
+  "seven_day_sonnet": null,
+  "extra_usage": { "is_enabled": false, "monthly_limit": null, "used_credits": null, "utilization": null },
+  "limits": [
+    { "kind": "session", "group": "session", "percent": 5, "severity": "normal", "resets_at": "2026-10-31T14:00:00+00:00", "scope": null, "is_active": false },
+    { "kind": "weekly_scoped", "group": "weekly", "percent": 36, "severity": "normal", "resets_at": "2026-11-02T09:59:59+00:00",
+      "scope": { "model": { "id": null, "display_name": "Fable" }, "surface": null }, "is_active": true },
+    { "kind": "mystery", "group": "Not A Group!", "percent": 50, "resets_at": null },
+    { "kind": "weekly", "group": "weekly", "percent": null, "resets_at": null }
+  ]
+}

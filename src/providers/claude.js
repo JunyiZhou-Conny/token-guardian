@@ -88,11 +88,48 @@ async function readClaudeCredentials({ env, home, platform, readFile, run }) {
   return null;
 }
 
+const LIMIT_GROUPS = { session: "5-hour", weekly: "Weekly", daily: "Daily", monthly: "Monthly" };
+const SAFE_NAME = /^[\w .()-]{1,24}$/;
+
+// "weekly" + model "Fable" -> "Weekly (Fable)". Unknown groups are shown by name, never guessed.
+function limitLabel(entry) {
+  const group = typeof entry.group === "string" ? entry.group : entry.kind;
+  if (typeof group !== "string" || !/^[a-z_]{1,24}$/.test(group)) return null;
+  const base = LIMIT_GROUPS[group] || group.charAt(0).toUpperCase() + group.slice(1).replace(/_/g, " ");
+  const scope = [entry.scope?.model?.display_name, entry.scope?.surface?.display_name]
+    .filter((name) => typeof name === "string" && SAFE_NAME.test(name));
+  if (scope.length) return `${base} (${scope.join(", ")})`;
+  // A scoped limit whose name we can't show must not pass for the overall limit.
+  const scoped = entry.scope?.model || entry.scope?.surface || /_scoped$/.test(String(entry.kind));
+  return scoped ? `${base} (one model)` : base;
+}
+
+// Newer responses list every limit in `limits`, including model-scoped weekly limits that the
+// older top-level fields (five_hour, seven_day, ...) leave null.
+function mapLimitsList(limits) {
+  return limits.map((entry) => {
+    const label = entry && limitLabel(entry);
+    return label ? makeWindow({ label, usedPercent: entry.percent, resetsAt: entry.resets_at }) : null;
+  }).filter(Boolean);
+}
+
+// Monthly extra usage, only when it is turned on and reports a percentage. Marked as spend so the
+// menu-bar number (the most-used plan limit) leaves it out.
+function extraUsageWindow(extra) {
+  if (!extra?.is_enabled) return null;
+  const window = makeWindow({ label: "Extra usage (monthly)", usedPercent: extra.utilization });
+  return window && { ...window, kind: "spend" };
+}
+
 function mapClaudeUsage(body) {
+  const fromList = Array.isArray(body?.limits) ? mapLimitsList(body.limits) : [];
+  if (fromList.length) return [...fromList, extraUsageWindow(body.extra_usage)].filter(Boolean);
   return [
     makeWindow({ label: "5-hour", usedPercent: body?.five_hour?.utilization, resetsAt: body?.five_hour?.resets_at }),
     makeWindow({ label: "Weekly", usedPercent: body?.seven_day?.utilization, resetsAt: body?.seven_day?.resets_at }),
     makeWindow({ label: "Weekly (Opus)", usedPercent: body?.seven_day_opus?.utilization, resetsAt: body?.seven_day_opus?.resets_at }),
+    makeWindow({ label: "Weekly (Sonnet)", usedPercent: body?.seven_day_sonnet?.utilization, resetsAt: body?.seven_day_sonnet?.resets_at }),
+    extraUsageWindow(body?.extra_usage),
   ].filter(Boolean);
 }
 

@@ -2,7 +2,7 @@
 
 Token Guardian is a deliberately small macOS menu-bar app (Electron) that shows Claude Code and Codex
 (ChatGPT plan) subscription limits: used/remaining percent per window, reset time, and plan.
-Tokens and API-equivalent cost are a planned addition. Keep it small: no analytics, characters, chat, or
+It also shows today's tokens and API-equivalent cost from the tools' local logs. Keep it small: no analytics, characters, chat, or
 extra views unless the user asks. Cursor is out of scope by decision; do not add it back.
 
 The earlier Token Guardian prototype lives on the `archive/guardian-v1` branch; do not bring its code back.
@@ -18,12 +18,17 @@ The earlier Token Guardian prototype lives on the `archive/guardian-v1` branch; 
   by `providerResult` in `src/limits.js`. All I/O (`fetch`, `readFile`, `run`, `spawnFn`, `exists`, `now`)
   is injectable so tests never touch the network, Keychain, or real home directory.
 - `src/status.js`: collects all providers; a failing provider becomes `unavailable`, never hides others.
+- `src/usage/`: today's tokens and API-equivalent cost from local logs (`claudeLogs.js`, `codexLogs.js`,
+  read incrementally; `prices.js` is a dated price table; `today.js` sums per tool and model and never
+  makes the limit cards wait). Only counts, model names and timestamps leave these modules. Claude
+  counts plan requests only (Bedrock/Vertex are excluded); Codex sessions imported from other tools are skipped.
+  Unknown models or pricing modes give a `null` cost, never a guess. Update `PRICES_AS_OF` with the table.
 - `test/`: `node:test` suites with synthetic fixtures in `test/fixtures/`.
 
 ## Commands
 
 ```sh
-npm test          # Node 22.12+, no install needed
+npm test          # Node 22.15+ (zstd in node:zlib), no install needed
 npm install && npm start      # macOS
 npm run demo      # labeled demo data, opens the window immediately
 ```

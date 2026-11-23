@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { fetchClaudeLimits, USAGE_URL, KEYCHAIN_SERVICE } = require("../src/providers/claude");
+const { fetchClaudeLimits, mapClaudeUsage, USAGE_URL, KEYCHAIN_SERVICE } = require("../src/providers/claude");
 const { fixture, fakeFetch, fakeFiles, now } = require("./helpers");
 
 const HOME = "/Users/test";
@@ -50,6 +50,31 @@ test("reads 5-hour and weekly utilization with reset times and plan", async () =
   assert.equal(fetch.calls[0].url, USAGE_URL);
   assert.equal(fetch.calls[0].headers.Authorization, `Bearer ${TOKEN}`);
   assert.equal(fetch.calls[0].headers["anthropic-beta"], "oauth-2025-04-20");
+});
+
+test("reads the newer limits list, including model-scoped weekly limits the old fields leave null", async () => {
+  const result = await fetchClaudeLimits(deps({ fetch: fakeFetch({ body: fixture("claude-usage-limits.json") }) }));
+  assert.equal(result.status, "ok");
+  assert.deepEqual(result.windows, [
+    { label: "5-hour", usedPercent: 5, remainingPercent: 95, resetsAt: "2026-10-31T14:00:00.000Z" },
+    { label: "Weekly (Fable)", usedPercent: 36, remainingPercent: 64, resetsAt: "2026-11-02T09:59:59.000Z" },
+  ]);
+});
+
+test("shows monthly extra usage only when it is turned on and reports a percentage", () => {
+  const base = fixture("claude-usage-limits.json");
+  assert.equal(mapClaudeUsage(base).length, 2);
+  const on = { ...base, extra_usage: { is_enabled: true, utilization: 12.5 } };
+  assert.deepEqual(mapClaudeUsage(on).at(-1), { label: "Extra usage (monthly)", usedPercent: 12.5, remainingPercent: 87.5, resetsAt: null, kind: "spend" });
+  assert.equal(mapClaudeUsage({ ...base, extra_usage: { is_enabled: true, utilization: null } }).length, 2);
+});
+
+test("a model-scoped limit whose name can't be shown never passes for the overall limit", () => {
+  const windows = mapClaudeUsage({ limits: [
+    { kind: "weekly_scoped", group: "weekly", percent: 90, scope: { model: { display_name: "Claude Sonnet 4.5 (1M context) · beta" } } },
+    { kind: "weekly", group: "weekly", percent: 20, scope: null },
+  ] });
+  assert.deepEqual(windows.map((w) => w.label), ["Weekly (one model)", "Weekly"]);
 });
 
 test("never puts the access or refresh token in the result", async () => {

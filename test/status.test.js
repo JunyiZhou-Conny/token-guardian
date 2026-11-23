@@ -47,3 +47,23 @@ test("demo data is labeled as demo", () => {
   assert.equal(status.demo, true);
   assert.ok(status.providers.every((p) => p.source === "demo"));
 });
+
+test("adds today's usage from the tracker, and a failing tracker never hides the limit cards", async () => {
+  const base = {
+    env: {}, home: "/nonexistent", platform: "linux", readFile: fakeFiles({}), exists: () => false,
+    spawnFn: () => { throw new Error("no codex"); }, now,
+  };
+  assert.equal((await collectStatus(base)).usage, null);
+  const withUsage = await collectStatus({ ...base, getUsage: async () => ({ status: "ok", tokens: 7 }) });
+  assert.deepEqual(withUsage.usage, { status: "ok", tokens: 7 });
+  const failing = await collectStatus({ ...base, getUsage: async () => { throw new Error("disk"); } });
+  assert.deepEqual(failing.usage, { status: "unavailable" });
+  assert.equal(failing.providers.length, 2);
+});
+
+test("demo usage is labeled demo and adds up", () => {
+  const status = demoStatus(now);
+  const { claude, codex } = status.usage.providers;
+  assert.equal(status.usage.tokens, claude.tokens + codex.tokens);
+  assert.ok(Math.abs(status.usage.costUSD - (claude.costUSD + codex.costUSD)) < 1e-9);
+});

@@ -104,7 +104,7 @@ h2 { font-size: 13px; margin: 0; font-weight: 600; }
   padding: 1px 8px;
 }
 
-.window { margin-top: 8px; }
+.window { margin-top: 7px; }
 
 .window-head, .window-foot {
   display: flex;
@@ -112,7 +112,7 @@ h2 { font-size: 13px; margin: 0; font-weight: 600; }
   font-size: 12px;
 }
 .window-label { font-weight: 500; }
-.window-used { font-variant-numeric: tabular-nums; }
+.window-left { font-weight: 600; font-variant-numeric: tabular-nums; }
 .window-foot { color: var(--muted); font-size: 11px; margin-top: 3px; }
 
 .bar {
@@ -128,5 +128,27 @@ h2 { font-size: 13px; margin: 0; font-weight: 600; }
 .fill.high { background: var(--high); }
 
 .note { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+
+.meta { margin: 0 0 2px; color: var(--muted); font-size: 11px; }
+
+.card-today {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.today {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.today-head { display: flex; justify-content: space-between; align-items: baseline; }
+.today-title { font-weight: 600; }
+.today-tokens { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.today-cost { margin: 2px 0 0; font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .updated { color: var(--muted); font-size: 11px; text-align: center; margin-top: 4px; }

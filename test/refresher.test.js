@@ -91,3 +91,15 @@ test("concurrent callers share one request and a failed load keeps the last stat
   assert.equal(refresher.latest, a);
   assert.equal(c.pending().length, 1);
 });
+
+test("amend merges a late result into the latest status and announces it", async () => {
+  const c = clock();
+  const updates = [];
+  const load = async () => ({ generatedAt: new Date(c.now()).toISOString(), providers: [], usage: { status: "loading" } });
+  const refresher = createRefresher({ load, onUpdate: (s) => updates.push(s), now: c.now, setTimer: c.setTimer, clearTimer: c.clearTimer });
+  assert.equal(refresher.amend({ usage: { status: "ok" } }), null, "nothing to amend before the first load");
+  await refresher.refresh();
+  refresher.amend({ usage: { status: "ok", tokens: 3 } });
+  assert.deepEqual(refresher.latest.usage, { status: "ok", tokens: 3 });
+  assert.equal(updates.length, 2);
+});

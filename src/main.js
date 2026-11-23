@@ -8,8 +8,9 @@ const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, session } 
 const { collectStatus } = require("./status");
 const { demoStatus } = require("./demo");
 const { createRefresher } = require("./refresher");
+const { createUsageCollector, createUsageTracker, nextLocalMidnight } = require("./usage/today");
 
-const WINDOW_SIZE = { width: 360, height: 540 };
+const WINDOW_SIZE = { width: 360, height: 620 };
 const DEMO = process.env.TOKEN_GUARDIAN_DEMO === "1";
 const SHOW_ON_START = process.argv.includes("--show");
 // A tray click first blurs (and hides) the open window; don't let that same click reopen it.
@@ -20,12 +21,42 @@ let win = null;
 let quitting = false;
 let lastBlurHideAt = 0;
 
+// Reads today's tokens from the local logs; a slow first scan never holds back the limit cards.
+const usage = createUsageTracker({
+  collect: createUsageCollector(),
+  onLate: (latestUsage) => showUsage(latestUsage),
+});
+
+// Whatever usage the status was built with, prefer the newest finished scan: a scan that outlived
+// its deadline may have finished while the limit endpoints were still answering.
+async function loadStatus() {
+  if (DEMO) return demoStatus();
+  const status = await collectStatus({ getUsage: usage.get });
+  return usage.latest ? { ...status, usage: usage.latest } : status;
+}
+
 const refresher = createRefresher({
-  load: () => (DEMO ? demoStatus() : collectStatus()),
+  load: loadStatus,
   onUpdate: (status) => updateTray(status),
 });
 
-// Menu-bar text: the most-used window across providers, e.g. "61%".
+function showUsage(latestUsage) {
+  if (!refresher.amend({ usage: latestUsage })) return; // the first load will pick it up
+  if (win?.isVisible()) win.webContents.send("status:shown");
+}
+
+// Roll "today" over just after local midnight by rescanning the logs only; the limit endpoints
+// keep their own 5-minute cadence.
+let midnightTimer = null;
+function scheduleMidnight() {
+  if (DEMO) return;
+  midnightTimer = setTimeout(async () => {
+    showUsage(await usage.get());
+    scheduleMidnight();
+  }, nextLocalMidnight(Date.now()) - Date.now() + 5_000);
+}
+
+// Menu-bar text: the most-used plan limit across providers, e.g. "61%". Spend (extra usage) is not a limit.
 function updateTray(status) {
   if (!tray || !status) return;
   const lines = [];
@@ -33,6 +64,7 @@ function updateTray(status) {
   for (const provider of status.providers) {
     for (const window of provider.windows) {
       lines.push(`${provider.provider} ${window.label}: ${Math.round(window.usedPercent)}% used`);
+      if (window.kind === "spend") continue;
       if (highest === null || window.usedPercent > highest) highest = window.usedPercent;
     }
   }
@@ -127,6 +159,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", () => {
     quitting = true;
     refresher.stop();
+    clearTimeout(midnightTimer);
   });
   app.whenReady().then(() => {
     if (process.platform === "darwin") app.dock?.hide();
@@ -136,6 +169,7 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     createTray();
     refresher.refresh(); // also schedules every later automatic refresh
+    scheduleMidnight();
     if (SHOW_ON_START) win.once("ready-to-show", () => toggleWindow());
   });
   // Keep running in the menu bar when the window is closed.
