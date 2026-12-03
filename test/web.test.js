@@ -98,15 +98,17 @@ test("collectStatus: an override replaces a tool's reader, which is then not cal
 
 test("pasted cookie values and the user agent are cleaned", () => {
   assert.equal(cleanCookieValue("  sessionKey=abc-123_x  "), "abc-123_x");
-  for (const bad of ["", "a b", "a;b=c", "a,b", 'a"b', null, 12, "x".repeat(9000)]) assert.equal(cleanCookieValue(bad), null);
+  assert.equal(cleanCookieValue("__Secure-next-auth.session-token=abc.def"), "abc.def");
+  assert.equal(cleanCookieValue("part-one \n part-two\n"), "part-onepart-two");
+  for (const bad of ["", "   ", "a;b=c", "a,b", 'a"b', null, 12, "x".repeat(9000)]) assert.equal(cleanCookieValue(bad), null);
   assert.equal(plainUserAgent("Mozilla/5.0 (Macintosh) Chrome/140.0 token-guardian/0.1.0 Electron/44.0.0 Safari/537.36"), "Mozilla/5.0 (Macintosh) Chrome/140.0 Safari/537.36");
 });
 
 test("web sign-in: checks the cookie by name only, denies permissions, clears on sign-out", async () => {
   const jar = [{ name: "__Secure-next-auth.session-token.0", value: TOKEN }];
-  const record = { cleared: 0, set: [], permission: null };
+  const record = { cleared: 0, set: [], removed: [], permission: null };
   const ses = {
-    cookies: { get: async () => jar, set: async (cookie) => { record.set.push(cookie); } },
+    cookies: { get: async () => jar, set: async (cookie) => { record.set.push(cookie); }, remove: async (_url, name) => { record.removed.push(name); } },
     setPermissionRequestHandler: (handler) => { record.permission = handler; },
     getUserAgent: () => "Mozilla/5.0 Electron/44.0.0",
     setUserAgent: () => {},
@@ -121,11 +123,15 @@ test("web sign-in: checks the cookie by name only, denies permissions, clears on
   record.permission(null, "media", (answer) => { allowed = answer; });
   assert.equal(allowed, false);
   assert.deepEqual(await web.getJson("claude", "/api/organizations"), { status: 200, body: { ok: true } });
-  assert.equal(await web.setCookie("claude", "bad value"), false);
+  assert.equal(await web.setCookie("claude", "bad;value"), false);
   assert.equal(await web.setCookie("claude", "good-value"), true);
-  assert.deepEqual([record.set[0].name, record.set[0].url, record.set[0].httpOnly, record.set[0].secure], ["sessionKey", "https://claude.ai", true, true]);
+  assert.deepEqual([record.set[0].name, record.set[0].url, record.set[0].domain, record.set[0].httpOnly, record.set[0].secure], ["sessionKey", "https://claude.ai", ".claude.ai", true, true]);
+  // A long value replaces the old parts and is stored in numbered parts again.
+  assert.equal(await web.setCookie("codex", "a".repeat(5000)), true);
+  assert.deepEqual(record.removed, ["__Secure-next-auth.session-token.0"]);
+  assert.deepEqual(record.set.slice(1).map((cookie) => [cookie.name, cookie.value.length]), [["__Secure-next-auth.session-token.0", 3933], ["__Secure-next-auth.session-token.1", 1067]]);
   await web.signOut("claude");
   assert.equal(record.cleared, 1);
-  assert.equal(changes, 2);
+  assert.equal(changes, 3);
   assert.throws(() => web.open("cursor"), /unknown tool/);
 });

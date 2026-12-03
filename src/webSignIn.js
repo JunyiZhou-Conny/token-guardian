@@ -9,11 +9,12 @@
 // The advanced fallback (`setCookie`) writes a value the user pasted into the same profile.
 
 const SITES = Object.freeze({
-  claude: Object.freeze({ partition: "persist:web-claude", origin: "https://claude.ai", loginPath: "/login", cookie: "sessionKey", title: "Sign in to Claude" }),
-  codex: Object.freeze({ partition: "persist:web-codex", origin: "https://chatgpt.com", loginPath: "/auth/login", cookie: "__Secure-next-auth.session-token", title: "Sign in to ChatGPT" }),
+  claude: Object.freeze({ partition: "persist:web-claude", origin: "https://claude.ai", domain: ".claude.ai", loginPath: "/login", cookie: "sessionKey", title: "Sign in to Claude" }),
+  codex: Object.freeze({ partition: "persist:web-codex", origin: "https://chatgpt.com", domain: ".chatgpt.com", loginPath: "/auth/login", cookie: "__Secure-next-auth.session-token", title: "Sign in to ChatGPT" }),
 });
 const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_COOKIE_LENGTH = 8192;
+const COOKIE_PART_LENGTH = 3933; // the size the sites' sign-in library uses for each part
 
 // Websites refuse or challenge browsers that announce themselves as embedded apps.
 function plainUserAgent(userAgent) {
@@ -23,8 +24,9 @@ function plainUserAgent(userAgent) {
 // A pasted cookie value: one token, no separators that could smuggle in other cookies.
 function cleanCookieValue(value) {
   if (typeof value !== "string") return null;
-  const text = value.trim().replace(/^sessionKey=/, "");
-  if (!text || text.length > MAX_COOKIE_LENGTH || /[\s;,"\\]/.test(text)) return null;
+  // Spaces and line breaks sneak in when two parts are joined by hand; a cookie never has any.
+  const text = value.replace(/\s+/g, "").replace(/^[\w.-]+=/, "");
+  if (!text || text.length > MAX_COOKIE_LENGTH || /[;,"\\]/.test(text)) return null;
   return text;
 }
 
@@ -105,14 +107,24 @@ function createWebSignIn({ session, BrowserWindow, onChange = () => {} }) {
     onChange(tool);
   }
 
+  // A long session cookie is stored by the site in numbered parts ("name.0", "name.1"); the user
+  // pastes the parts joined in order and they are split the same way again.
   async function setCookie(tool, value) {
-    const { origin, cookie } = site(tool);
+    const { origin, domain, cookie } = site(tool);
     const text = cleanCookieValue(value);
     if (!text) return false;
-    await profile(tool).cookies.set({
-      url: origin, name: cookie, value: text, secure: true, httpOnly: true, sameSite: "lax",
-      expirationDate: Math.floor(Date.now() / 1000) + 30 * 24 * 3600,
-    });
+    const cookies = profile(tool).cookies;
+    const stale = (await cookies.get({ url: origin })).filter((entry) => entry.name === cookie || entry.name.startsWith(`${cookie}.`));
+    for (const entry of stale) await cookies.remove(origin, entry.name);
+    const parts = text.length <= COOKIE_PART_LENGTH ? [text] : text.match(new RegExp(`.{1,${COOKIE_PART_LENGTH}}`, "g"));
+    const expirationDate = Math.floor(Date.now() / 1000) + 30 * 24 * 3600;
+    for (const [index, part] of parts.entries()) {
+      await cookies.set({
+        // Same domain as the site's own cookie, so the site replaces it when it renews the sign-in.
+        url: origin, domain, name: parts.length === 1 ? cookie : `${cookie}.${index}`, value: part,
+        secure: true, httpOnly: true, sameSite: "lax", expirationDate,
+      });
+    }
     onChange(tool);
     return true;
   }

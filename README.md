@@ -51,9 +51,10 @@ To look at the interface without any sign-in: `npm run demo`.
 By default the plan limits are read with the sign-in Claude Code and Codex saved on the Mac. If you
 would rather not allow that, open the Assistant tab, scroll to "Website sign-in" and sign in to
 claude.ai or chatgpt.com in the window that opens (or paste the session cookie value, for advanced
-use). That tool's limits are then read from the website and its saved sign-in on the Mac is not read.
+use; chatgpt.com keeps it in two parts, `.0` and `.1`: paste one after the other). That tool's limits are then read from the website and its saved sign-in on the Mac is not read.
 The sign-in lives in Token Guardian's own browser profile; "Sign out" deletes it. Sign-in with a
-Google account may be refused by Google inside an app window; use an email code or the cookie instead.
+Google account may be refused by Google inside an app window, and passkeys do not work there; use an
+email code or the cookie instead.
 
 ## Download build (unsigned)
 
