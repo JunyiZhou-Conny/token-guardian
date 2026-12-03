@@ -12,12 +12,13 @@ VERSION="$(node -p "require('./package.json').version")"
 ARCH="$(uname -m)"
 SRC="node_modules/electron/dist/Electron.app"
 OUT="dist"
-APP="$OUT/$NAME.app"
+# ".noindex" keeps Spotlight from listing this build copy next to the installed app.
+APP="$OUT/build.noindex/$NAME.app"
 DMG="$OUT/Token-Guardian-$VERSION-$ARCH.dmg"
 
 [ -d "$SRC" ] || { echo "Run npm install first (Electron not found)."; exit 1; }
 rm -rf "$OUT"
-mkdir -p "$OUT"
+mkdir -p "$(dirname "$APP")"
 cp -a "$SRC" "$APP"
 
 RES="$APP/Contents/Resources"

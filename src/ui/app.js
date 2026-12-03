@@ -31,8 +31,18 @@ const COPY = {
     start: "Get started",
     foot: "It lives in the menu bar. You can change these later under Assistant.",
   },
+  web: {
+    label: "Website sign-in (optional)",
+    hint: "Read limits from claude.ai or chatgpt.com instead of the sign-in saved on this Mac. The sign-in stays in Token Guardian.",
+    names: { claude: "Claude", codex: "ChatGPT" },
+    on: "signed in", off: "not used",
+    signIn: "Sign in", signOut: "Sign out", paste: "Paste cookie", save: "Save", cancel: "Cancel",
+    pasteLabel: (name) => `${name} session cookie value (advanced)`,
+    pasteFailed: "That value can't be used.",
+    expired: "Website sign-in expired. Sign in again in the Assistant tab.",
+  },
   limitsSwitch: { label: "Plan limits", hint: "Off: local logs only, no sign-ins are read." },
-  sources: { oauth: "via Claude Code sign-in", chatgpt: "via Codex sign-in", "codex-cli": "via Codex app", demo: "demo" },
+  sources: { oauth: "via Claude Code sign-in", chatgpt: "via Codex sign-in", "codex-cli": "via Codex app", "claude-web": "via claude.ai sign-in", "chatgpt-web": "via chatgpt.com sign-in", demo: "demo" },
   left: (pct) => `${pct}% left`,
   resetsIn: (text) => `Reset ${text}`,
   resetUnknown: "Reset time unknown",
@@ -64,6 +74,8 @@ const COPY = {
     loading: "Checking sessions…",
     unavailable: "Couldn't check the sessions.",
     nowEmpty: "No sessions are running.",
+    nowMore: (n) => `+ ${n} open but idle for over an hour`,
+    nowQuiet: (n) => `Nothing active in the last hour. ${n} open ${n === 1 ? "session is" : "sessions are"} idle.`,
     attentionEmpty: "Nothing needs attention.",
     contextShort: (pct) => `${pct}%`,
     contextLabel: (pct) => `${pct}% of the context is used`,
@@ -251,6 +263,7 @@ function resetText(window) {
 function statusText(provider) {
   const entry = COPY.status[provider.status];
   if (!entry) return "";
+  if (provider.status === "expired" && /-web$/.test(provider.source || "")) return COPY.web.expired;
   const text = typeof entry === "string" ? entry : entry[provider.provider];
   return provider.detail ? `${text} (${provider.detail})` : text;
 }
@@ -750,6 +763,7 @@ function actionRow(scope, sessionId, actions, redraw) {
   return box;
 }
 
+const NOW_RECENT_MS = 60 * 60_000;
 function renderNow() {
   const list = $("a-now");
   const note = $("a-now-note");
@@ -763,7 +777,13 @@ function renderNow() {
   if (sessions.status !== "ok") return say(COPY.sessions[sessions.status] || COPY.sessions.unavailable);
   const live = sessions.list.filter(isLive);
   if (!live.length) return say(COPY.assistant.nowEmpty);
-  for (const session of live) {
+  // "Now" is what is working or was touched in the last hour; older open sessions are only counted
+  // (the Sessions tab lists them).
+  const at = Date.now();
+  const recent = live.filter((session) => session.live === "busy" || at - (session.statusSince ?? session.lastActivityAt ?? 0) < NOW_RECENT_MS);
+  const rest = live.length - recent.length;
+  if (rest) say(recent.length ? COPY.assistant.nowMore(rest) : COPY.assistant.nowQuiet(rest));
+  for (const session of recent) {
     const state = stateText(session);
     const row = el("li", `a-row ${session.tool}`);
     const line1 = el("div", "a-row-line");
@@ -908,6 +928,7 @@ function renderSettings() {
   $("a-limits").setAttribute("aria-checked", String(limitsOn));
   $("a-limits-label").textContent = COPY.limitsSwitch.label;
   $("a-limits-hint").textContent = COPY.limitsSwitch.hint;
+  if (webView.state) renderWeb();
   // With AI answers off the input says so and the send button steps back; the chips still work.
   $("a-input").placeholder = settings.aiEnabled ? A.inputLabel : A.inputOff;
   $("a-send").classList.toggle("muted", !settings.aiEnabled);
@@ -916,6 +937,69 @@ function renderSettings() {
   $("a-sent").hidden = !helper.open;
   const preview = helper.data?.preview || "";
   if ($("a-preview").textContent !== preview) $("a-preview").textContent = preview;
+}
+
+// ---- Website sign-in (optional source for the plan limits) ----
+const webView = { state: null, pasting: null, failed: false };
+
+async function loadWeb() {
+  try {
+    webView.state = await window.tokenMonitor.getWeb();
+  } catch {
+    webView.state = null;
+  }
+  renderWeb();
+}
+
+function renderWeb() {
+  const W = COPY.web;
+  const box = $("a-web");
+  const state = webView.state;
+  box.hidden = !state?.available || !limitsOn;
+  if (box.hidden) return box.replaceChildren();
+  const button = (text, onClick) => {
+    const node = el("button", "a-web-btn", text);
+    node.type = "button";
+    node.addEventListener("click", onClick);
+    return node;
+  };
+  const apply = (next) => { if (next) webView.state = { ...webView.state, ...next }; renderWeb(); };
+  const rows = ["claude", "codex"].map((tool) => {
+    const row = el("div", "a-web-row");
+    const name = el("span", "a-web-name");
+    name.append(el("span", "", W.names[tool]), el("span", "a-web-state", state[tool] ? W.on : W.off));
+    row.append(name);
+    if (state[tool]) {
+      row.append(button(W.signOut, async () => apply(await window.tokenMonitor.signOutWeb(tool).catch(() => null))));
+    } else {
+      row.append(
+        button(W.signIn, () => window.tokenMonitor.openWebSignIn(tool).catch(() => null)),
+        button(W.paste, () => { webView.pasting = tool; webView.failed = false; renderWeb(); }),
+      );
+    }
+    return row;
+  });
+  box.replaceChildren(el("span", "a-setting-label", W.label), el("span", "a-setting-hint", W.hint), ...rows);
+  if (webView.pasting && !state[webView.pasting]) {
+    const tool = webView.pasting;
+    const form = el("div", "a-web-paste");
+    const input = document.createElement("input");
+    input.type = "password";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.setAttribute("aria-label", W.pasteLabel(W.names[tool]));
+    input.placeholder = W.pasteLabel(W.names[tool]);
+    form.append(input, button(W.save, async () => {
+      const result = await window.tokenMonitor.pasteWebCookie(tool, input.value).catch(() => null);
+      input.value = "";
+      webView.failed = !result?.ok;
+      if (result?.ok) webView.pasting = null;
+      apply(result && { claude: result.claude, codex: result.codex });
+    }), button(W.cancel, () => { webView.pasting = null; webView.failed = false; renderWeb(); }));
+    box.append(form);
+    if (webView.failed) box.append(el("span", "a-setting-hint", W.pasteFailed));
+    input.focus();
+  }
 }
 
 // ---- Welcome (first launch) and the plan-limits switch ----
@@ -1180,7 +1264,8 @@ window.tokenMonitor.onShown(() => {
   arrive();
   reload();
 });
-window.tokenMonitor.onUpdated(() => afterArrive(reload));
+window.tokenMonitor.onUpdated(() => { loadWeb(); afterArrive(reload); });
+loadWeb();
 window.tokenMonitor.onSessionsUpdated(() => afterArrive(() => {
   if (needsSessions()) loadSessions();
   if (view.tab === "assistant") loadAssistant();

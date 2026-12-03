@@ -9,7 +9,8 @@ const PROVIDERS = [
   ["codex", fetchCodexLimits],
 ];
 
-// One provider failing never hides the others. Today's token usage comes from `deps.getUsage`
+// One provider failing never hides the others. `deps.override` ({ claude?: fn, codex?: fn }) replaces a
+// tool's reader, e.g. with the website sign-in; the replaced reader is then not called at all. Today's token usage comes from `deps.getUsage`
 // (a usage tracker that never waits long on the local logs); without it, `usage` is null.
 async function collectStatus(deps = {}) {
   const now = deps.now || Date.now;
@@ -18,7 +19,7 @@ async function collectStatus(deps = {}) {
     : Promise.resolve(null);
   const providers = await Promise.all(PROVIDERS.map(async ([name, fetchLimits]) => {
     try {
-      return await fetchLimits({ ...deps, now });
+      return await (deps.override?.[name] || fetchLimits)({ ...deps, now });
     } catch {
       return providerResult(name, { status: STATUS.unavailable, detail: "unexpected error" }, now);
     }

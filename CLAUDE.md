@@ -68,6 +68,13 @@ The earlier Token Guardian prototype lives on the `archive/guardian-v1` branch; 
   welcome screen is answered `main.js` reads nothing (no logs, no sign-ins) and the window opens by
   itself. With `limits` off the providers report `off` and only local logs are read. `--welcome` shows
   the welcome screen again.
+- Website sign-in (optional): `src/webSignIn.js` opens claude.ai / chatgpt.com in a separate browser
+  profile per site (`persist:web-claude`, `persist:web-codex`); `src/providers/web.js` reads the limits
+  there. A tool that is signed in on its website is read from the website and its saved sign-in on the
+  Mac is not read (`override` in `collectStatus`). The cookie stays in the profile: code may check that
+  it exists, let Chromium send it, delete it, or write a value the user pasted; never read it back, log
+  it or pass it to the window. `scripts/web-probe.js` prints response shapes only. IPC: `web:get`,
+  `web:open`, `web:signOut`, `web:paste`.
 - Packaging: `scripts/package.sh` (`npm run dist`) copies the Electron app from `node_modules`, adds the
   sources, sets `LSUIElement`, ad-hoc signs it and makes a `.dmg` in `dist/` (ignored by git). There is no
   Apple Developer ID yet, so other Macs need "Open Anyway" once.
@@ -86,7 +93,8 @@ node scripts/sessions-check.js   # per-session numbers, redacted (Session N)
 
 ## Rules
 
-- Read-only: never write, refresh, or rotate a tool's credentials. Expired sign-ins show `expired` with a
+- Read-only: never write, refresh, or rotate a tool's credentials. (The website sign-in is Token
+  Guardian's own browser profile, not a tool's credential store.) Expired sign-ins show `expired` with a
   hint to open the tool once.
 - Never put tokens, refresh tokens, account IDs, emails, or JWTs in results, logs, errors, fixtures, or
   screenshots. Tests assert this; keep those assertions.

@@ -8,6 +8,8 @@
 const path = require("node:path");
 const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, session, clipboard } = require("electron");
 const { collectStatus } = require("./status");
+const { createWebSignIn } = require("./webSignIn");
+const { fetchClaudeWebLimits, fetchCodexWebLimits } = require("./providers/web");
 const { demoStatus, demoSessions } = require("./demo");
 const { createRefresher } = require("./refresher");
 const { createLocalCollector, createUsageTracker, nextLocalMidnight } = require("./usage/today");
@@ -59,8 +61,26 @@ async function loadStatus() {
     const usage = await getUsage().catch(() => ({ status: "unavailable" }));
     return { providers: off, usage: local.latest ? local.latest.usage : usage, generatedAt: new Date().toISOString() };
   }
-  const status = await collectStatus({ getUsage });
+  const status = await collectStatus({ getUsage, override: await webReaders() });
   return local.latest ? { ...status, usage: local.latest.usage } : status;
+}
+
+// Website sign-ins (optional). A tool that is signed in on its website is read from there, and the
+// sign-in that tool saved on this Mac is then not read at all.
+const WEB_TOOLS = { claude: fetchClaudeWebLimits, codex: fetchCodexWebLimits };
+let web = null;
+async function webState() {
+  const state = {};
+  for (const tool of Object.keys(WEB_TOOLS)) state[tool] = Boolean(web) && !DEMO && await web.signedIn(tool).catch(() => false);
+  return state;
+}
+async function webReaders() {
+  const state = await webState();
+  const override = {};
+  for (const [tool, fetchLimits] of Object.entries(WEB_TOOLS)) {
+    if (state[tool]) override[tool] = ({ now }) => fetchLimits({ now, getJson: (path, headers) => web.getJson(tool, path, headers) });
+  }
+  return override;
 }
 
 const refresher = createRefresher({
@@ -201,6 +221,9 @@ function createWindow() {
       spellcheck: false,
     },
   });
+  // Open on whichever desktop (Space) is in front, also over a full-screen app, instead of pulling
+  // the user back to the desktop where the window was first shown.
+  if (process.platform === "darwin") win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   win.loadFile(path.join(__dirname, "ui", "index.html"));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -282,6 +305,27 @@ if (!app.requestSingleInstanceLock()) {
       firstRun.set({ limits: Boolean(request?.on) });
       refresher.refresh({ force: true }).then(() => win?.webContents.send("status:updated")).catch(() => {});
       return { limits: limitsOn() };
+    });
+    if (!DEMO) {
+      web = createWebSignIn({
+        session,
+        BrowserWindow,
+        onChange: () => refresher.refresh({ force: true }).then(() => win?.webContents.send("status:updated")).catch(() => {}),
+      });
+    }
+    const webTool = (request) => (Object.hasOwn(WEB_TOOLS, request?.tool) ? request.tool : null);
+    ipcMain.handle("web:get", async () => ({ available: Boolean(web), ...(await webState()) }));
+    ipcMain.handle("web:open", (_event, request) => {
+      if (web && webTool(request) && !welcomePending()) web.open(webTool(request));
+      return webState();
+    });
+    ipcMain.handle("web:signOut", async (_event, request) => {
+      if (web && webTool(request)) await web.signOut(webTool(request)).catch(() => {});
+      return webState();
+    });
+    ipcMain.handle("web:paste", async (_event, request) => {
+      const ok = Boolean(web && webTool(request) && !welcomePending()) && await web.setCookie(webTool(request), request?.value).catch(() => false);
+      return { ok, ...(await webState()) };
     });
     ipcMain.handle("app:quit", () => app.quit());
     ipcMain.handle("sessions:get", (_event, options) => welcomePending() ? { status: "loading", list: [] } : getSessions({ force: Boolean(options?.force) }));

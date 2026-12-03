@@ -89,6 +89,7 @@ app.whenReady().then(async () => {
   ipcMain.handle("app:quit", () => app.quit());
   ipcMain.handle("welcome:get", () => ({ show: args.includes("--welcome"), limits: true, packaged: true }));
   ipcMain.handle("welcome:done", () => ({ show: false, limits: true }));
+  ipcMain.handle("web:get", () => ({ available: args.includes("--web"), claude: args.includes("--web"), codex: false }));
   ipcMain.handle("limits:set", (_event, request) => ({ limits: Boolean(request?.on) }));
   // The assistant gets the same (possibly redacted) list as the page. Settings stay in memory with
   // AI answers off, so nothing here can start Claude Code.
@@ -126,6 +127,11 @@ app.whenReady().then(async () => {
   }
   if (TAB === "assistant" && SENT) {
     await win.webContents.executeJavaScript('document.getElementById("a-sent-toggle").click()');
+    await wait(300);
+  }
+  if (args.includes("--web")) {
+    // Show the settings at the end of the Assistant tab, with the cookie field open.
+    await win.webContents.executeJavaScript('document.querySelectorAll("#a-web .a-web-btn")[2]?.click(); document.getElementById("a-web").scrollIntoView({ block: "center" })');
     await wait(300);
   }
   await wait(900); // bars finish growing in

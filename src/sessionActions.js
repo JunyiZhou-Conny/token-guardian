@@ -112,7 +112,9 @@ async function findOwningApp(pid, { ps }) {
   for (let hop = 0; hop < MAX_PARENT_HOPS && Number.isInteger(current) && current > 1; hop++) {
     const match = /^\s*(\d+)\s+(.+)$/.exec((await ps(["-o", "ppid=,comm=", "-p", String(current)])).trim());
     if (!match) return null;
-    const app = appBundleOf(match[2].trim());
+    // The session's own program can itself be packed as "claude.app" (the copy the Claude desktop
+    // app runs); that is not a window, so only its parents count.
+    const app = hop === 0 ? null : appBundleOf(match[2].trim());
     if (app) return app;
     current = Number(match[1]);
   }

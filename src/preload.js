@@ -33,5 +33,9 @@ contextBridge.exposeInMainWorld("tokenMonitor", {
     openAtLogin: typeof choice.openAtLogin === "boolean" ? choice.openAtLogin : undefined,
   }),
   setLimits: (on) => ipcRenderer.invoke("limits:set", { on: Boolean(on) }),
+  getWeb: () => ipcRenderer.invoke("web:get"),
+  openWebSignIn: (tool) => ipcRenderer.invoke("web:open", { tool: String(tool || "") }),
+  signOutWeb: (tool) => ipcRenderer.invoke("web:signOut", { tool: String(tool || "") }),
+  pasteWebCookie: (tool, value) => ipcRenderer.invoke("web:paste", { tool: String(tool || ""), value: typeof value === "string" ? value.slice(0, 8192) : "" }),
   quit: () => ipcRenderer.invoke("app:quit"),
 });

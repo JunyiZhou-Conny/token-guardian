@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { shellQuote, resumeCommand, clipboardText, focusSession, appBundleOf, makeTools, TIMEOUTS_MS, TERMINAL_SCRIPT, ITERM_SCRIPT } = require("../src/sessionActions");
+const { shellQuote, resumeCommand, clipboardText, focusSession, findOwningApp, appBundleOf, makeTools, TIMEOUTS_MS, TERMINAL_SCRIPT, ITERM_SCRIPT } = require("../src/sessionActions");
 
 const SECRET_CWD = "/Users/someone/it's a \"private\" $HOME folder";
 
@@ -118,4 +118,15 @@ test("app bundles are taken from absolute paths only", () => {
   assert.equal(appBundleOf("/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)"), "/Applications/Visual Studio Code.app");
   assert.equal(appBundleOf("Terminal.app/Contents/MacOS/Terminal"), null);
   assert.equal(appBundleOf("/usr/bin/login"), null);
+});
+
+test("the owning app is a parent, never the session's own packed program", async () => {
+  const table = {
+    500: "400 /Users/someone/Library/Application Support/Claude/claude-code/2.1.0/claude.app/Contents/MacOS/claude",
+    400: "300 /Applications/Claude.app/Contents/Helpers/disclaimer",
+    300: "1 /Applications/Claude.app/Contents/MacOS/Claude",
+  };
+  const ps = async (args) => table[args.at(-1)] || "";
+  assert.equal(await findOwningApp(500, { ps }), "/Applications/Claude.app");
+  assert.equal(await findOwningApp(300, { ps }), null);
 });

@@ -466,6 +466,14 @@ h2 { flex: 1; font-size: 14px; font-weight: 600; }
 .a-setting-text { flex: 1; min-width: 0; }
 .a-setting-label { display: block; }
 .a-setting-hint { display: block; font-size: 10.5px; line-height: 1.45; color: var(--muted); }
+.a-web { margin: 2px 0 10px; }
+.a-web-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.a-web-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.a-web-state { font-size: 10.5px; color: var(--muted); }
+.a-web-btn { padding: 3px 9px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
+.a-web-btn:hover { border-color: var(--accent); }
+.a-web-paste { display: flex; gap: 6px; margin-top: 6px; }
+.a-web-paste input { flex: 1; min-width: 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: inherit; font: inherit; font-size: 11px; }
 .switch {
   flex: none;
   width: 30px;
