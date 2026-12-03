@@ -303,14 +303,14 @@ if (!app.requestSingleInstanceLock()) {
     });
     ipcMain.handle("limits:set", (_event, request) => {
       firstRun.set({ limits: Boolean(request?.on) });
-      refresher.refresh({ force: true }).then(() => win?.webContents.send("status:updated")).catch(() => {});
+      refresher.refresh({ changed: true }).then(() => win?.webContents.send("status:updated")).catch(() => {});
       return { limits: limitsOn() };
     });
     if (!DEMO) {
       web = createWebSignIn({
         session,
         BrowserWindow,
-        onChange: () => refresher.refresh({ force: true }).then(() => win?.webContents.send("status:updated")).catch(() => {}),
+        onChange: () => refresher.refresh({ changed: true }).then(() => win?.webContents.send("status:updated")).catch(() => {}),
       });
     }
     const webTool = (request) => (Object.hasOwn(WEB_TOOLS, request?.tool) ? request.tool : null);

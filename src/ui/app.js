@@ -33,9 +33,9 @@ const COPY = {
   },
   web: {
     label: "Website sign-in (optional)",
-    hint: "Read limits from claude.ai or chatgpt.com instead of the sign-in saved on this Mac. The sign-in stays in Token Guardian.",
+    hint: "Off by default: limits come from the sign-in Claude Code and Codex saved on this Mac. Sign in here to read them from claude.ai or chatgpt.com instead.",
     names: { claude: "Claude", codex: "ChatGPT" },
-    on: "signed in", off: "not used",
+    on: "in use", off: "off",
     signIn: "Sign in", signOut: "Sign out", paste: "Paste cookie", save: "Save", cancel: "Cancel",
     pasteLabel: (name) => `${name} session cookie value (advanced)`,
     pasteFailed: "That value can't be used.",
@@ -133,6 +133,7 @@ const COPY = {
     loading: "Reading sessions…",
     empty: "No sessions in the last 7 days.",
     noMatch: "No sessions match.",
+    cloudNote: "Cloud sessions (the ones that run on OpenAI's or Anthropic's servers) leave no log on this Mac, so they can't be listed. Their use still shows in Limits.",
     noLogs: "No Claude Code or Codex logs on this Mac yet.",
     unavailable: "Couldn't read the session logs.",
     untitled: "Untitled session",
@@ -683,6 +684,8 @@ function renderSessions() {
   // One tool's logs failing must not look like that tool had no sessions.
   const messages = Object.entries(sessions.tools || {}).filter(([, value]) => value === "unavailable").map(([tool]) => COPY.sessions.toolUnavailable[tool]).filter(Boolean);
   if (!shown.length) messages.push(sessions.list.length ? COPY.sessions.noMatch : COPY.sessions.empty);
+  // The usual reason a session someone just used is missing.
+  if (!shown.length && view.filter !== "live" && !view.query) messages.push(COPY.sessions.cloudNote);
   if (messages.length) {
     note.hidden = false;
     note.textContent = messages.join(" ");

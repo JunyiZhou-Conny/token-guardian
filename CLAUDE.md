@@ -12,7 +12,7 @@ The earlier Token Guardian prototype lives on the `archive/guardian-v1` branch; 
 ## Layout
 
 - `src/main.js`: tray icon and popover window. `src/refresher.js`: 5-minute refresh, refresh shortly
-  after a window resets, 60-second manual-refresh floor, shared in-flight request.
+  after a window resets, 60-second manual-refresh floor (not applied when what is read changes: limits switch, website sign-in), shared in-flight request.
   `main.js` also rescans the local logs every 30 s while the window is open or a session is live
   (otherwise with the 5-minute refresh); the limit endpoints keep the 5-minute rule.
 - `src/preload.js`: the only renderer bridge (`getStatus`, `onShown`, `onUpdated`, `getSessions`, `onSessionsUpdated`,

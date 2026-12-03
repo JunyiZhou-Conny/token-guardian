@@ -116,6 +116,11 @@ app.whenReady().then(async () => {
   if (RANGE === "week") await win.webContents.executeJavaScript('document.getElementById("range-week").click()');
   if (TAB !== "limits") await win.webContents.executeJavaScript(`document.getElementById("tab-${TAB}").click()`);
   await wait(300);
+  const FILTER = args.includes("--filter") ? args[args.indexOf("--filter") + 1] : null; // all | live | claude | codex
+  if (TAB === "sessions" && /^[a-z]+$/.test(FILTER || "")) {
+    await win.webContents.executeJavaScript(`document.querySelector('[data-filter="${FILTER}"]')?.click()`);
+    await wait(300);
+  }
   if (EXPAND) {
     // Open the first row so the details and buttons show up in the screenshot.
     await win.webContents.executeJavaScript('document.querySelector(".s-row")?.click()');

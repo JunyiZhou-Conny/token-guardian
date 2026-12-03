@@ -64,6 +64,20 @@ test("manual refresh is honored at most once a minute", async () => {
   assert.equal(loads(), 2);
 });
 
+test("a change of what is read is loaded at once, even seconds after the last load", async () => {
+  const { c, refresher, loads } = setup();
+  await refresher.refresh();
+  await c.advance(5_000);
+  await refresher.refresh({ force: true });
+  assert.equal(loads(), 1, "a plain manual refresh still waits");
+  await refresher.refresh({ changed: true });
+  assert.equal(loads(), 2);
+  // While a load is running, the change is loaded again afterwards instead of sharing the old answer.
+  const [first, second] = [refresher.refresh({ changed: true }), refresher.refresh({ changed: true })];
+  await Promise.all([first, second]);
+  assert.equal(loads(), 4);
+});
+
 test("refreshes shortly after a window resets instead of waiting the full interval", async () => {
   const { c, refresher, loads } = setup({ resetsInMs: 90_000 });
   await refresher.refresh();
