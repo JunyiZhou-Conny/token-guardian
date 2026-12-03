@@ -54,7 +54,50 @@
     return own && typeof session.entrypoint === "string" && Object.prototype.hasOwnProperty.call(own, session.entrypoint) ? own[session.entrypoint] : null;
   }
 
-  const api = { formatModel, matchesFilter, matchesSearch, visibleSessions, costState, entrypointLabel };
+  // What a session is doing and for how long: working / idle (running now), recent (Codex, active in
+  // the last 30 min) or ended. `ms` is null when the start of that state isn't known; never a guess.
+  function sessionState(session, now) {
+    const since = (value) => (Number.isFinite(value) && Number.isFinite(now) ? Math.max(0, now - value) : null);
+    if (session.live === "busy" || session.live === "working") return { kind: "working", ms: since(session.statusSince) };
+    if (session.live === "idle") return { kind: "idle", ms: since(session.statusSince) };
+    if (session.live === "recent") return { kind: "recent", ms: since(session.lastActivityAt) };
+    return { kind: "ended", ms: since(session.lastActivityAt) };
+  }
+
+  // The line above the list: how many sessions are working or idle, and what the running ones cost
+  // per hour together. costPerHour is null when no running session has a known rate.
+  function liveSummary(list) {
+    const out = { working: 0, idle: 0, recent: 0, costPerHour: null };
+    for (const session of list || []) {
+      if (!LIVE_STATES.has(session.live)) continue;
+      out[sessionState(session, NaN).kind] += 1;
+      if (Number.isFinite(session.costPerHour)) out.costPerHour = (out.costPerHour || 0) + session.costPerHour;
+    }
+    return out;
+  }
+
+  // The "7 days" total: a plain sum over the sessions list. Tokens without a price are reported as
+  // unpriced instead of being left out silently; costUSD is null when nothing could be priced, and
+  // unread is the number of sessions whose logs couldn't be read (their usage is not in the sum).
+  function sumSessions(list) {
+    const out = { tokens: 0, costUSD: null, unpricedTokens: 0, unread: 0 };
+    for (const session of list || []) {
+      if (session.requests === null || session.requests === undefined || !Number.isFinite(session.tokens)) {
+        out.unread += 1;
+        continue;
+      }
+      out.tokens += session.tokens;
+      if (Number.isFinite(session.costUSD)) {
+        out.costUSD = (out.costUSD || 0) + session.costUSD;
+        out.unpricedTokens += session.unpricedTokens > 0 ? session.unpricedTokens : 0;
+      } else {
+        out.unpricedTokens += session.tokens;
+      }
+    }
+    return out;
+  }
+
+  const api = { formatModel, matchesFilter, matchesSearch, visibleSessions, costState, entrypointLabel, sessionState, liveSummary, sumSessions };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SessionsModel = api;
 })(typeof window !== "undefined" ? window : globalThis);

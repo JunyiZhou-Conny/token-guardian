@@ -11,10 +11,12 @@ how many tokens you used today with what they would have cost at API prices:
 | Claude Code | 5-hour window, weekly windows (including model-scoped ones such as "Weekly (Fable)"), monthly extra usage when turned on | Built; checked against the live endpoint |
 | Codex (ChatGPT plan) | 5-hour window, weekly window | Built; checked against the live endpoint |
 | Tokens and API-equivalent cost | Today, per tool and model, from local logs | Built; totals match [ccusage](https://ccusage.com) |
-| Sessions | Last 7 days of Claude Code and Codex sessions: live status, cost, context fullness, cache countdown | Built; needs the real-Mac checks below |
+| Sessions | Last 7 days of Claude Code and Codex sessions: working or idle and for how long, cost, context fullness, cache countdown | Built; needs the real-Mac checks below |
+| Assistant | What is running now, which session needs attention and what to do about it, and answers to questions about your sessions | Built; needs the real-Mac checks below |
 
-![Token Guardian showing demo data](docs/screenshot-demo.png)
-![The Sessions tab with demo data](docs/screenshot-sessions-demo.png)
+| Limits | Sessions | Assistant | An answer |
+| --- | --- | --- | --- |
+| ![The Limits view with demo data](docs/screenshot-demo.png) | ![The Sessions view with demo data](docs/screenshot-sessions-demo.png) | ![The Assistant view with demo data](docs/screenshot-assistant-demo.png) | ![An answer in the Assistant view, demo data](docs/screenshot-assistant-answer-demo.png) |
 
 *The screenshots use labeled demo data, not real usage.*
 
@@ -31,7 +33,11 @@ npm start
 ```
 
 A gauge icon and a percentage appear in the menu bar. Click it to open the usage window; right-click
-for **Refresh now** and **Quit**. The menu-bar number is your most-used window across all tools.
+for **Refresh now** and **Quit**. The menu-bar number is your most-used window across all tools; a
+dot after it (`61% •`) means the Assistant has a warning for you.
+
+The window has three views, switched at the bottom: **Limits**, **Sessions** and **Assistant**. The big
+number at the top is the tokens used today; **7 days** switches it to the sum of the sessions list.
 
 On macOS, Claude Code keeps its sign-in in the Keychain item "Claude Code-credentials", which Token
 Guardian reads with the built-in `security` tool. macOS may ask whether to allow that; choose
@@ -39,6 +45,17 @@ Guardian reads with the built-in `security` tool. macOS may ask whether to allow
 showing numbers. *(Whether and how this prompt appears still needs a real-Mac check.)*
 
 To look at the interface without any sign-in: `npm run demo`.
+
+## Download build (unsigned)
+
+```sh
+npm install && npm run dist      # makes dist/Token-Guardian-<version>-<arch>.dmg
+```
+
+Open the `.dmg` and drag Token Guardian to Applications. The app is not signed with an Apple Developer
+ID yet, so on first launch macOS blocks it: open System Settings > Privacy & Security and click
+"Open Anyway". The first launch shows a welcome screen that says what is read; nothing is read before you
+press "Get started", and "Show plan limits" can be turned off to use local logs only.
 
 ## How it works
 
@@ -86,8 +103,10 @@ services are still asked at most every 5 minutes. To see the numbers behind the 
 The **Sessions** tab lists your Claude Code and Codex sessions from the last 7 days, from the same scan
 as "Today" (session totals cover each session's whole history in those log files). Each row shows:
 
-- a live dot (green: working, grey: idle), the session's title (or its project folder), and its cost;
-- the tool, model, project folder name and when it was last active;
+- the tool's icon (it turns slowly while that session is working), the session's title (or its
+  project folder), and its cost;
+- the model, project folder name and what the session is doing: "working 4m", "idle 12m" (Claude Code
+  records when a session last switched between busy and idle), "active 3m ago" for Codex, or "5h ago";
 - a thin context bar: how full the model's context window was on the session's last main-thread
   request, plus the cost per hour over the last 10 minutes (live sessions only) and an estimated
   prompt-cache countdown (Claude only: last request + 1 hour or 5 minutes, depending on the cache it wrote).
@@ -123,6 +142,54 @@ it is still waiting for permission instead. *(This still needs a real-Mac check.
 numbers with ccusage: `node scripts/sessions-check.js` or `--json` (both redacted: sessions are
 numbered, with no titles, folders or ids).
 
+### Assistant
+
+The **Assistant** view watches the sessions for you, so you don't have to open each chat:
+
+- **Now:** one row per running session: working or idle and for how long, cost per hour, context fullness.
+- **Needs attention:** short notes worked out from the numbers by fixed rules, on your Mac, with no AI
+  and no network. Each has the buttons that help (copy `/compact`, copy a hand-off prompt, go to the session).
+
+  | Note | When |
+  | --- | --- |
+  | Context nearly full (warning) | a running session's context is 80% full or more |
+  | Limit nearly used (warning) | a plan window has 10% or less left |
+  | Spending fast | a running session costs $15 per hour or more (API-equivalent); a note, not a warning, so it does not set the menu-bar dot |
+  | Cache about to expire | an idle Claude Code session at 40% context or more whose prompt cache ends within 5 minutes |
+  | Cold and full | a running session at 60% context or more whose prompt cache has expired, so the next reply re-reads everything at full price |
+  | Top spender | one session is at least half of today's cost and at least $5 (silent on a day with tokens that could not be priced) |
+
+  Unknown numbers never produce a note. The thresholds are `DEFAULT_THRESHOLDS` in `src/assistant/insights.js`.
+- **Ask:** three ready questions ("Which session should I wrap up?", "How long has each one been
+  running?", "Where did today's spend go?") and a box for your own.
+
+**AI answers are off by default.** With them off, the three ready questions are answered on your Mac
+from the same numbers, a typed question only tells you how to turn AI answers on, and nothing is sent
+anywhere.
+
+**To turn AI answers on,** scroll to the bottom of the Assistant view and switch on **AI answers**.
+From then on, pressing a ready question, **Ask** or Enter runs your own Claude Code once ("How long
+has each one been running?" is the exception: it is always worked out on your Mac)
+(`claude -p --model haiku`, with no tools, no MCP servers, no settings and no saved session) and shows
+its answer. It uses your Claude Code sign-in and a small amount of your plan (one test call took about
+6 seconds and cost under a tenth of a cent at API prices). It never runs on a timer or in the
+background, only when you ask, one question at a time. If Claude Code is missing, signed out or slow,
+the view says so, and a ready question is still answered on your Mac. The run uses your Claude Code
+sign-in only: environment variables that would send it to another backend, account or model
+(`ANTHROPIC_*`, `CLAUDE_CODE_USE_*`) are not passed on.
+
+What is sent with a question is a small table, and **See exactly what's sent** shows it word for word
+before you ask: the time, the plan limits, today's totals, and for up to 12 sessions the title, project
+folder name, tool, model, state, durations, request and token counts, cost, context fullness, cache
+countdown, compactions and subagents, plus the notes above. Email addresses, folder paths, ids and
+things shaped like keys or tokens inside a title are replaced, and a model name that does not look like
+a model id is left out. Switch **Include session titles** off to send "Session 1", "Session 2" with no
+project names; answers shown in the window still use the real titles, which are put back on your Mac.
+A cost that leaves out unpriced tokens is marked as a lower bound. Never sent: conversation text, session ids, working folders, sign-in tokens.
+
+The two switches are saved in `~/Library/Application Support/Token Guardian/settings.json`.
+*(The menu-bar dot, the saved settings and the signed-out message still need a real-Mac check.)*
+
 ## Privacy
 
 - Read-only: Token Guardian never rewrites or refreshes your sign-ins. If one has expired, it says so
@@ -133,7 +200,13 @@ numbered, with no titles, folders or ids).
 - The window gets percentages, reset times, plan names, token counts and model names, and for the
   Sessions tab each session's title, project folder name and id. It never gets sign-in tokens, account
   IDs, conversation text, or full folder paths; the full folder appears only in a resume command you
-  choose to copy. Titles, folders and ids are never logged or sent anywhere.
+  choose to copy. Titles, folders and ids are never logged, and never sent anywhere, with one exception
+  that is off by default:
+- With **AI answers** turned on in the Assistant view, each question you ask goes to Anthropic through
+  your own Claude Code, together with the table shown under **See exactly what's sent** (numbers,
+  session titles and project folder names; titles and names can be switched off). Conversation text,
+  session ids and folder paths are never part of it. With AI answers off, the Assistant works entirely
+  on your Mac.
 
 ## Develop
 
@@ -149,16 +222,18 @@ be checked on a Mac with real accounts.
 | --- | --- |
 | `src/main.js` | Menu-bar icon and window |
 | `src/refresher.js` | When to refresh: every 5 minutes, after resets, manual at most once a minute |
-| `src/preload.js` | The page's only bridge: read status and sessions, refresh, copy, go to session, quit |
+| `src/preload.js` | The page's only bridge: read status and sessions, refresh, copy, go to session, the assistant, quit |
 | `src/sessionActions.js` | Resume command, clipboard texts and "Go to session" (main process only) |
 | `src/ui/` | The usage window (plain HTML, CSS, JS) |
 | `src/providers/claude.js`, `codex.js` | Read a sign-in, call one usage endpoint, map the answer |
 | `src/limits.js` | The shared card shape and small helpers |
 | `src/status.js` | Collects every provider; one failure never hides the others |
+| `src/assistant/` | The Assistant: rules for the notes (`insights.js`), the table that may be sent and the on-Mac answers (`snapshot.js`), the Claude Code call (`ask.js`) |
+| `src/settings.js` | The two Assistant switches, saved as JSON |
 | `src/usage/` | Today's tokens and cost and the Sessions view from local logs; dated price and context-window tables; live-session lookup |
 | `scripts/usage-check.js` | Prints today's totals per tool and model, for cross-checking |
 | `scripts/sessions-check.js` | Prints per-session numbers (always redacted), for cross-checking |
-| `scripts/capture.js` | Renders the window off-screen to a PNG (`--demo`, `--tab sessions`, `--redact` for shareable real-data shots) |
+| `scripts/capture.js` | Renders the window off-screen to a PNG (`--demo`, `--tab sessions\|assistant`, `--ask wrapUp`, `--redact` for shareable real-data shots); it never asks Claude |
 | `test/` | `node:test` suites and synthetic fixtures |
 
 ## Roadmap
@@ -168,13 +243,14 @@ be checked on a Mac with real accounts.
 3. ~~Cursor limits~~ (dropped: not pursuing Cursor)
 4. ~~Clearer limits; tokens used today and API-equivalent cost~~
 5. Searchable Sessions view (built; real-Mac checks pending)
-6. Gentle alerts when a session gets expensive
-7. Website sign-in fallback
-8. Double-click launcher, real-Mac checklist, polish
+6. Assistant: notes on sessions that need attention, and answers (built; real-Mac checks pending)
+7. Gentle alerts when a session gets expensive
+8. Website sign-in fallback
+9. Double-click launcher, real-Mac checklist, polish
 
 ## Credits
 
-The approach to reading each tool's limits is adapted from
+The approach to reading each tool's limits and the look of the window are adapted from
 [Javis603/token-monitor](https://github.com/Javis603/token-monitor) (MIT). See
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The earlier, larger Token Guardian prototype is kept
 on the [`archive/guardian-v1`](https://github.com/JunyiZhou-Conny/token-guardian/tree/archive/guardian-v1) branch.

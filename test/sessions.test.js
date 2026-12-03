@@ -338,6 +338,7 @@ test("Codex: live means the rollout changed in the last 2 minutes (working) or 3
   await write("rollout-c.jsonl", "thread-c", 45);
   const result = await collector(home)();
   assert.deepEqual(result.sessions.list.map((s) => [s.id, s.live]), [["thread-a", "working"], ["thread-b", "recent"], ["thread-c", null]]);
+  assert.deepEqual(result.sessions.list.map((s) => s.statusSince), [null, null, null], "Codex does not record when a thread went idle");
   assert.equal(byId(result, "thread-c").costPerHour, null);
 });
 
@@ -416,4 +417,31 @@ test("sessions-check.js prints numbered rows only: no session id, title or folde
   for (const output of [json, table]) {
     for (const secret of [id, id.slice(0, 8), SECRET_TITLE, SECRET_CWD, "acme"]) assert.ok(!output.includes(secret), `printed ${secret}`);
   }
+});
+
+test("statusSince comes from the live entry; cost today counts only the events since local midnight", async () => {
+  const { home, project } = await claudeHome();
+  await fs.writeFile(path.join(project, "sess-main-1.jsonl"), lines(
+    assistant({ id: "msg_y", ts: YESTERDAY, output: 300_000 }), assistant({ id: "msg_t", ts: ago(20), output: 100_000 }),
+  ));
+  await fs.writeFile(path.join(project, "sess-old.jsonl"), lines(assistant({ id: "msg_o", session: "sess-old", ts: YESTERDAY, output: 100_000 })));
+  const entry = (extra) => ({ pid: 7, status: "busy", entrypoint: "cli", name: null, startedAt: NOW - 60 * MIN, cwd: SECRET_CWD, tty: null, ...extra });
+  const read = async (live) => collector(home, { readLive: async () => new Map(live) })();
+  const result = await read([["sess-main-1", entry({ statusSince: NOW - 4 * MIN })]]);
+  const session = byId(result, "sess-main-1");
+  assert.equal(session.statusSince, NOW - 4 * MIN);
+  assert.ok(session.costTodayUSD > 0);
+  assert.equal(Math.round((session.costUSD / session.costTodayUSD) * 100) / 100, 4, "a quarter of the output was today");
+  assert.equal(session.costTodayUSD, result.usage.providers.claude.costUSD, "the same number as Today");
+  assert.equal(byId(result, "sess-old").costTodayUSD, 0);
+  assert.equal(byId(result, "sess-old").statusSince, null, "not live");
+  assert.equal(publicSessions(result.sessions).list[0].statusSince, NOW - 4 * MIN, "the window may see it");
+  // Unknown stays unknown: no time recorded, or a status this app does not know.
+  assert.equal(byId(await read([["sess-main-1", entry()]]), "sess-main-1").statusSince, null);
+  assert.equal(byId(await read([["sess-main-1", entry({ statusSince: null })]]), "sess-main-1").statusSince, null);
+  assert.equal(byId(await read([["sess-main-1", entry({ status: null, statusSince: NOW - MIN })]]), "sess-main-1").statusSince, null);
+  // Logs unreadable: today's cost is unknown, never zero.
+  const unread = buildSessions({ now: NOW, windowStart: NOW - 7 * 86_400_000, claude: { status: "unavailable" }, codex: { status: "noLogs" }, live: new Map([["sess-live", entry({ statusSince: NOW - MIN })]]) });
+  assert.equal(unread.list[0].costTodayUSD, null);
+  assert.equal(unread.list[0].statusSince, NOW - MIN);
 });

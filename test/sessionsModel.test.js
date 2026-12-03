@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { formatModel, matchesSearch, visibleSessions, costState, entrypointLabel } = require("../src/ui/sessionsModel");
+const { formatModel, matchesSearch, visibleSessions, costState, entrypointLabel, sessionState, liveSummary, sumSessions } = require("../src/ui/sessionsModel");
 const { demoSessions } = require("../src/demo");
 const { publicSessions, PUBLIC_FIELDS } = require("../src/usage/sessions");
 
@@ -69,4 +69,41 @@ test("'Runs in' uses plain labels per tool and hides raw values it doesn't know"
   assert.equal(entrypointLabel({ tool: "codex", entrypoint: "cli" }, labels), null, "labels are per tool");
   assert.equal(entrypointLabel({ tool: "claude", entrypoint: "toString" }, labels), null);
   assert.equal(entrypointLabel({ tool: "claude", entrypoint: null }, labels), null);
+});
+
+test("state text: how long a session has been working or idle; unknown start stays unknown", () => {
+  const now = 1_000_000_000;
+  const min = 60_000;
+  assert.deepEqual(sessionState({ live: "busy", statusSince: now - 4 * min }, now), { kind: "working", ms: 4 * min });
+  assert.deepEqual(sessionState({ live: "idle", statusSince: now - 12 * min }, now), { kind: "idle", ms: 12 * min });
+  assert.deepEqual(sessionState({ live: "busy", statusSince: null }, now), { kind: "working", ms: null });
+  assert.deepEqual(sessionState({ live: "idle" }, now), { kind: "idle", ms: null }, "a missing field is unknown, not zero");
+  assert.deepEqual(sessionState({ live: "working", statusSince: null, lastActivityAt: now - min }, now), { kind: "working", ms: null }, "Codex has no status clock");
+  assert.deepEqual(sessionState({ live: "recent", lastActivityAt: now - 3 * min }, now), { kind: "recent", ms: 3 * min });
+  assert.deepEqual(sessionState({ live: null, lastActivityAt: now - 300 * min }, now), { kind: "ended", ms: 300 * min });
+  assert.deepEqual(sessionState({ live: null, lastActivityAt: null }, now), { kind: "ended", ms: null });
+  assert.equal(sessionState({ live: "busy", statusSince: now + min }, now).ms, 0, "a clock a little ahead never gives a negative time");
+});
+
+test("summary line counts running sessions and adds only the hourly costs that are known", () => {
+  const list = [
+    { live: "busy", costPerHour: 3.1 }, { live: "working", costPerHour: null }, { live: "idle", costPerHour: 0.44 },
+    { live: "recent", costPerHour: null }, { live: null, costPerHour: 99 },
+  ];
+  assert.deepEqual(liveSummary(list), { working: 2, idle: 1, recent: 1, costPerHour: 3.54 });
+  assert.deepEqual(liveSummary([{ live: "busy", costPerHour: null }]), { working: 1, idle: 0, recent: 0, costPerHour: null });
+  assert.deepEqual(liveSummary([]), { working: 0, idle: 0, recent: 0, costPerHour: null });
+  assert.deepEqual(liveSummary(undefined), { working: 0, idle: 0, recent: 0, costPerHour: null });
+});
+
+test("7-day total: sums the list, keeps unpriced tokens visible and never counts unread sessions as zero", () => {
+  assert.deepEqual(sumSessions([
+    { requests: 3, tokens: 1000, costUSD: 1.5, unpricedTokens: 0 },
+    { requests: 2, tokens: 500, costUSD: 0.25, unpricedTokens: 100 },
+    { requests: 1, tokens: 70, costUSD: null, unpricedTokens: 70 },
+    { requests: null, tokens: null, costUSD: null, unpricedTokens: null },
+    { requests: 0, tokens: 0, costUSD: null, unpricedTokens: 0 },
+  ]), { tokens: 1570, costUSD: 1.75, unpricedTokens: 170, unread: 1 });
+  assert.deepEqual(sumSessions([{ requests: 1, tokens: 70, costUSD: null, unpricedTokens: 70 }]), { tokens: 70, costUSD: null, unpricedTokens: 70, unread: 0 });
+  assert.deepEqual(sumSessions([]), { tokens: 0, costUSD: null, unpricedTokens: 0, unread: 0 });
 });

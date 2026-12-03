@@ -79,3 +79,21 @@ test("honors CLAUDE_CONFIG_DIR and parses ps output with padded days", async () 
   assert.equal(parseLstart("garbage"), null);
   assert.deepEqual([...parsePs("  401 Mon Nov  2 01:02:03 2026 ttys010\n").values()], [{ lstart: "Mon Nov 2 01:02:03 2026", tty: "/dev/ttys010" }]);
 });
+
+test("statusSince is the recorded status time, or null when the file has none", async () => {
+  const home = await sessionsHome([
+    file(501, { status: "busy", statusUpdatedAt: START_MS + 60_000, updatedAt: START_MS + 90_000 }),
+    file(502), file(503, { statusUpdatedAt: "yesterday" }),
+  ]);
+  const live = await readLiveSessions({ home, env: {}, ps: fakePs([[501, START, "ttys001"], [502, START, "ttys002"], [503, START, "ttys003"]]), isAlive: () => true });
+  assert.equal(live.get("session-501").statusSince, START_MS + 60_000);
+  assert.equal(live.get("session-502").statusSince, null);
+  assert.equal(live.get("session-503").statusSince, null);
+});
+
+test("the assistant's own headless Claude call is never listed as a live session", async () => {
+  const home = await sessionsHome([file(201), file(202, { cwd: "/private/var/folders/xx/T/token-guardian-assistant", entrypoint: "sdk-cli" })]);
+  const ps = fakePs([[201, START, "ttys001"], [202, START, "??"]]);
+  const live = await readLiveSessions({ home, env: {}, ps, isAlive: () => true });
+  assert.deepEqual([...live.keys()], ["session-201"]);
+});

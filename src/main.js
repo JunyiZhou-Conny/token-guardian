@@ -1,8 +1,9 @@
 "use strict";
 
-// Menu-bar host: a tray icon that opens a small window with one card per provider and a Sessions tab.
-// The renderer has no Node access; it can only ask this process for the latest status and sessions,
-// and ask it to copy a session's resume command or bring the session's window forward.
+// Menu-bar host: a tray icon that opens a small window with the plan limits, a Sessions tab and an
+// Assistant tab. The renderer has no Node access; it can only ask this process for the latest
+// status, sessions and insights, ask it to copy a session's resume command or bring the session's
+// window forward, and send a question for the assistant.
 
 const path = require("node:path");
 const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, session, clipboard } = require("electron");
@@ -12,8 +13,12 @@ const { createRefresher } = require("./refresher");
 const { createLocalCollector, createUsageTracker, nextLocalMidnight } = require("./usage/today");
 const { publicSessions } = require("./usage/sessions");
 const { clipboardText, focusSession } = require("./sessionActions");
+const { createAssistant } = require("./assistant");
+const { buildInsights } = require("./assistant/insights");
+const { createSettings, FIRST_RUN } = require("./settings");
+const { providerResult, STATUS } = require("./limits");
 
-const WINDOW_SIZE = { width: 360, height: 660 };
+const WINDOW_SIZE = { width: 380, height: 700 };
 // Local logs have no rate limit: rescan them often while someone is looking or a session is live.
 // The limit endpoints keep the refresher's 5-minute cadence.
 const LOCAL_RESCAN_MS = 30_000;
@@ -38,8 +43,22 @@ const getUsage = () => local.get().then((result) => result.usage);
 
 // Whatever usage the status was built with, prefer the newest finished scan: a scan that outlived
 // its deadline may have finished while the limit endpoints were still answering.
+// First-run choices. Until the welcome screen is answered nothing is read: no logs, no sign-ins.
+const WELCOME_FLAG = process.argv.includes("--welcome"); // show the welcome screen again (for demos)
+let firstRun = null;
+let started = false;
+const welcomePending = () => WELCOME_FLAG ? !started : !DEMO && !firstRun?.get().welcomed;
+const limitsOn = () => DEMO || firstRun?.get().limits !== false;
+const PENDING_STATUS = { providers: [], usage: null, pending: true };
+
 async function loadStatus() {
   if (DEMO) return demoStatus();
+  if (!limitsOn()) {
+    // Local logs only: the tools' sign-ins are not touched.
+    const off = ["claude", "codex"].map((name) => providerResult(name, { status: STATUS.off }, Date.now));
+    const usage = await getUsage().catch(() => ({ status: "unavailable" }));
+    return { providers: off, usage: local.latest ? local.latest.usage : usage, generatedAt: new Date().toISOString() };
+  }
   const status = await collectStatus({ getUsage });
   return local.latest ? { ...status, usage: local.latest.usage } : status;
 }
@@ -54,7 +73,8 @@ function showLocal(result) {
   if (!result?.usage || result.usage.status === "loading") return;
   if (win?.isVisible()) win.webContents.send("sessions:updated");
   if (!refresher.amend({ usage: result.usage })) return; // the first load will pick it up
-  if (win?.isVisible()) win.webContents.send("status:shown");
+  // Not "status:shown": that one means the window was just opened (and lets the bars grow in).
+  if (win?.isVisible()) win.webContents.send("status:updated");
 }
 
 async function rescanLocal() {
@@ -115,7 +135,20 @@ async function focusForSession(request) {
   return focusSession(findSession(request?.sessionId));
 }
 
-// Menu-bar text: the most-used plan limit across providers, e.g. "61%". Spend (extra usage) is not a limit.
+// The assistant sees the same sessions and status as the window. It is created once the app is
+// ready (the settings file lives in the userData folder) and calls Claude only from "assistant:ask".
+let assistant = null;
+const currentSessions = async () => (DEMO ? demoSessions() : (local.latest || await local.get()).sessions);
+const currentStatus = () => (DEMO ? demoStatus() : refresher.latest);
+
+// True when a rule-based insight of severity "warn" holds right now (no AI involved).
+function needsAttention(status) {
+  const sessions = DEMO ? demoSessions() : local.latest?.sessions;
+  return buildInsights({ sessions, status, now: Date.now() }).some((insight) => insight.severity === "warn");
+}
+
+// Menu-bar text: the most-used plan limit across providers, e.g. "61%", followed by " •" while
+// something needs attention. Spend (extra usage) is not a limit.
 function updateTray(status) {
   if (!tray || !status) return;
   const lines = [];
@@ -128,7 +161,9 @@ function updateTray(status) {
     }
   }
   tray.setToolTip(lines.length ? lines.join("\n") : "Token Guardian");
-  if (process.platform === "darwin") tray.setTitle(highest === null ? "" : `${Math.round(highest)}%`);
+  if (process.platform !== "darwin") return;
+  const percent = highest === null ? "" : `${Math.round(highest)}%`;
+  tray.setTitle(needsAttention(status) ? `${percent} •`.trim() : percent);
 }
 
 function positionWindow() {
@@ -170,7 +205,7 @@ function createWindow() {
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.on("blur", () => {
-    if (SHOW_ON_START || !win.isVisible()) return;
+    if (SHOW_ON_START || welcomePending() || !win.isVisible()) return; // the welcome screen stays put
     win.hide();
     lastBlurHideAt = Date.now();
   });
@@ -202,7 +237,7 @@ function createTray() {
   tray.setToolTip("Token Guardian");
   const menu = Menu.buildFromTemplate([
     { label: "Show usage", click: () => toggleWindow() },
-    { label: "Refresh now", click: () => refresher.refresh({ force: true }).then(() => win.webContents.send("status:shown")) },
+    { label: "Refresh now", click: () => refresher.refresh({ force: true }).then(() => win.webContents.send("status:updated")) },
     { type: "separator" },
     { label: "Quit Token Guardian", role: "quit" },
   ]);
@@ -210,6 +245,15 @@ function createTray() {
   tray.on("right-click", () => tray.popUpContextMenu(menu));
   // Linux trays usually only open a context menu.
   if (process.platform === "linux") tray.setContextMenu(menu);
+}
+
+// Starts reading (limits, logs, timers) once; held back until the welcome screen is answered.
+function startData() {
+  if (started) return;
+  started = true;
+  refresher.refresh(); // also schedules every later automatic refresh
+  scheduleMidnight();
+  scheduleLocal();
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -225,17 +269,41 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     if (process.platform === "darwin") app.dock?.hide();
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-    ipcMain.handle("status:get", (_event, options) => refresher.refresh({ force: Boolean(options?.force) }));
+    firstRun = createSettings({ dir: DEMO ? null : app.getPath("userData"), ...FIRST_RUN });
+    ipcMain.handle("status:get", (_event, options) => welcomePending() ? PENDING_STATUS : refresher.refresh({ force: Boolean(options?.force) }));
+    ipcMain.handle("welcome:get", () => ({ show: welcomePending(), limits: limitsOn(), packaged: app.isPackaged }));
+    ipcMain.handle("welcome:done", (_event, choice) => {
+      firstRun.set({ welcomed: true, limits: choice?.limits !== false });
+      if (app.isPackaged && typeof choice?.openAtLogin === "boolean") app.setLoginItemSettings({ openAtLogin: choice.openAtLogin });
+      startData();
+      return { show: false, limits: limitsOn() };
+    });
+    ipcMain.handle("limits:set", (_event, request) => {
+      firstRun.set({ limits: Boolean(request?.on) });
+      refresher.refresh({ force: true }).then(() => win?.webContents.send("status:updated")).catch(() => {});
+      return { limits: limitsOn() };
+    });
     ipcMain.handle("app:quit", () => app.quit());
-    ipcMain.handle("sessions:get", (_event, options) => getSessions({ force: Boolean(options?.force) }));
+    ipcMain.handle("sessions:get", (_event, options) => welcomePending() ? { status: "loading", list: [] } : getSessions({ force: Boolean(options?.force) }));
     ipcMain.handle("sessions:copy", (_event, request) => copyForSession(request));
     ipcMain.handle("sessions:focus", (_event, request) => focusForSession(request));
+    assistant = createAssistant({
+      getSessions: currentSessions,
+      getStatus: currentStatus,
+      settings: createSettings({ dir: DEMO ? null : app.getPath("userData") }),
+      demo: DEMO,
+    });
+    ipcMain.handle("assistant:get", () => assistant.state());
+    ipcMain.handle("assistant:ask", (_event, request) => assistant.ask({ question: request?.question, preset: request?.preset }));
+    ipcMain.handle("assistant:set", (_event, patch) => assistant.set({ aiEnabled: patch?.aiEnabled, shareNames: patch?.shareNames }));
     createWindow();
     createTray();
-    refresher.refresh(); // also schedules every later automatic refresh
-    scheduleMidnight();
-    scheduleLocal();
-    if (SHOW_ON_START) win.once("ready-to-show", () => toggleWindow());
+    // A menu-bar app is easy to miss: on the very first launch the window opens by itself.
+    if (welcomePending()) win.once("ready-to-show", () => toggleWindow());
+    else {
+      startData();
+      if (SHOW_ON_START) win.once("ready-to-show", () => toggleWindow());
+    }
   });
   // Keep running in the menu bar when the window is closed.
   app.on("window-all-closed", (event) => event.preventDefault?.());

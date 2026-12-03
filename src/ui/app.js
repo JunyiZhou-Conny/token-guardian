@@ -6,16 +6,33 @@ const COPY = {
   refresh: "Refresh",
   quit: "Quit",
   demo: "Demo data — not your real usage.",
+  ranges: { label: "Total for", day: "Day", week: "7 days" },
+  unknownNumber: "—",
   loading: "Checking usage…",
   providers: { claude: "Claude Code", codex: "Codex" },
   status: {
     notConfigured: { claude: "Not signed in. Run `claude` and log in.", codex: "Not signed in. Open Codex and log in with ChatGPT." },
     expired: { claude: "Sign-in expired. Run `claude` once to refresh it.", codex: "Sign-in expired. Open Codex once to refresh it." },
+    off: "Plan limits are off. Turn them on under Assistant.",
     throttled: "Usage service is busy. Showing again at the next refresh.",
     unavailable: "Couldn't load usage",
   },
+  welcome: {
+    title: "Welcome to Token Guardian",
+    lead: "See what you have left in Claude Code and Codex, and which session is using it.",
+    points: [
+      ["list", "Reads usage numbers from the logs these tools keep on this Mac."],
+      ["check", "Never reads your conversations."],
+      ["external", "Sends nothing anywhere, unless you turn on plan limits or AI answers."],
+    ],
+    limitsLabel: "Show plan limits",
+    limitsHint: "Uses the sign-ins Claude Code and Codex keep on this Mac to ask how much is left. macOS may ask once for permission. Nothing is changed.",
+    loginLabel: "Open at login",
+    start: "Get started",
+    foot: "It lives in the menu bar. You can change these later under Assistant.",
+  },
+  limitsSwitch: { label: "Plan limits", hint: "Off: local logs only, no sign-ins are read." },
   sources: { oauth: "via Claude Code sign-in", chatgpt: "via Codex sign-in", "codex-cli": "via Codex app", demo: "demo" },
-  used: (pct) => `${pct}% used`,
   left: (pct) => `${pct}% left`,
   resetsIn: (text) => `Reset ${text}`,
   resetUnknown: "Reset time unknown",
@@ -23,10 +40,10 @@ const COPY = {
   notStarted: "Not started",
   updated: (text) => `Updated ${text}`,
   justNow: "just now",
-  minutesAgo: (m) => `${m} min ago`,
+  minutesAgo: (m) => `${m}m ago`,
   today: {
-    title: "Today",
-    tokens: (text) => `${text} tokens`,
+    label: "Total tokens",
+    unread: (n) => (n === 1 ? "1 session couldn't be read" : `${n} sessions couldn't be read`),
     cost: (text) => `≈ ${text} at API prices`,
     costUnknown: "Cost unknown for these models",
     unpriced: (text) => ` + ${text} tokens not priced`,
@@ -39,27 +56,94 @@ const COPY = {
     cardUnavailable: "Today: couldn't read the logs",
     footnote: (date) => `Cost at standard API prices as of ${date}. Claude counts plan requests only.`,
   },
-  tabs: { label: "Views", limits: "Limits", sessions: "Sessions" },
+  tabs: { label: "Views", limits: "Limits", sessions: "Sessions", assistant: "Assistant" },
+  assistant: {
+    now: "Now",
+    attention: "Needs attention",
+    ask: "Ask",
+    loading: "Checking sessions…",
+    unavailable: "Couldn't check the sessions.",
+    nowEmpty: "No sessions are running.",
+    attentionEmpty: "Nothing needs attention.",
+    contextShort: (pct) => `${pct}%`,
+    contextLabel: (pct) => `${pct}% of the context is used`,
+    severity: { warn: "Warning: ", info: "Note: " },
+    limitName: (tool, label) => `${tool} ${label} limit`,
+    // Each sentence continues after the session's title (or the limit's name).
+    insights: {
+      contextFull: (d) => ` is ${d.pct}% full. Compact it or hand off.`,
+      burnRate: (d) => ` is spending ${d.rate}/h right now.`,
+      cacheExpiring: (d) => ` is idle and its cache ends in ${d.minutes}m. Reply before then, or the next one costs full price.`,
+      coldAndFull: (d) => ` went cold at ${d.pct}% full. The next reply costs full price. Hand off instead.`,
+      limitLow: (d) => (d.reset ? ` has ${d.left}% left. Resets in ${d.reset}.` : ` has ${d.left}% left.`),
+      topSpender: (d) => ` is ${d.share}% of today's spend (${d.cost} of ${d.total}).`,
+    },
+    // Short labels for the buttons on a card; the full text is the button's title and aria-label.
+    buttons: { compact: "/compact", handoff: "Hand-off", focus: "Go to session", resume: "Resume" },
+    presetLabel: "Questions answered from the numbers",
+    presets: { wrapUp: "What to wrap up?", howLong: "How long?", spend: "Today's spend?" },
+    questions: { wrapUp: "Which session should I wrap up?", howLong: "How long has each one been running?", spend: "Where did today's spend go?" },
+    inputLabel: "Ask about your sessions",
+    inputOff: "Typed questions need AI answers",
+    send: "Ask",
+    thinking: "Working it out…",
+    thinkingAi: "Asking Claude Haiku…",
+    sources: {
+      local: "Answered on this Mac",
+      ai: "Answered by Claude Haiku via your Claude Code",
+      demo: "Demo answer, nothing was sent",
+    },
+    fallback: (reason) => `${reason} This answer was worked out on this Mac instead.`,
+    errors: {
+      aiOff: "Typed questions need AI answers.",
+      empty: "Type a question first.",
+      busy: "Still answering the last question.",
+      notInstalled: "Couldn't find Claude Code on this Mac.",
+      notSignedIn: "Claude Code isn't signed in. Run `claude` once and log in.",
+      timeout: "Claude Code took longer than 60 seconds.",
+      failed: "Claude Code couldn't answer.",
+    },
+    turnOn: "Turn on AI answers",
+    aiLabel: (on) => `AI answers: ${on ? "on" : "off"}`,
+    aiHint: "Uses your Claude Code sign-in and a little of your plan, only when you press Ask.",
+    namesLabel: "Include session titles",
+    namesHint: "Off: sent as “Session 1”, no project names.",
+    sentLabel: "See exactly what's sent",
+    sentNote: (on) => (on ? "Numbers and titles only, never chat text." : "Nothing is sent while AI answers are off."),
+    previewLabel: "The data that is sent",
+  },
+  windowUsage: (label, used) => `${label}: ${used}% used`,
   sessions: {
     filterLabel: "Filter sessions",
     filters: { all: "All", live: "Live", claude: "Claude", codex: "Codex" },
-    search: "Search sessions",
-    searchPlaceholder: "Search title, project, model or id",
+    searchLabel: "Search title, project, model or id",
+    searchPlaceholder: "Search",
     loading: "Reading sessions…",
     empty: "No sessions in the last 7 days.",
     noMatch: "No sessions match.",
     noLogs: "No Claude Code or Codex logs on this Mac yet.",
     unavailable: "Couldn't read the session logs.",
     untitled: "Untitled session",
-    live: { busy: "Working", idle: "Idle", working: "Working", recent: "Active in the last 30 min" },
-    notLive: "Not running",
-    ago: { minutes: (n) => `${n} min ago`, hours: (n) => `${n} h ago`, days: (n) => `${n} d ago` },
-    justNow: "just now",
+    // The state at the end of a row's second line; `time` is null when the start isn't known.
+    state: {
+      working: (time) => (time ? `working ${time}` : "working"),
+      idle: (time) => (time ? `idle ${time}` : "idle"),
+      recent: (time) => (time ? `active ${time} ago` : "active recently"),
+      ended: (time) => (time ? `${time} ago` : "not running"),
+    },
+    underMinute: "<1m",
+    summary: {
+      working: (n) => `${n} working`,
+      idle: (n) => `${n} idle`,
+      recent: (n) => `${n} recent`,
+      rate: (money) => `${money}/h now`,
+      none: "No sessions are running",
+    },
     context: (pct) => `${pct}% context`,
     contextUnknown: "context unknown",
     perHour: (text) => `${text}/h`,
     perHourUnknown: "cost/h unknown",
-    cacheLeft: (minutes) => `cache ~${minutes} min`,
+    cacheLeft: (time) => `cache ${time}`,
     cacheExpired: "cache expired",
     costUnknown: "cost unknown",
     // A partial sum: some tokens have no price.
@@ -115,12 +199,13 @@ const COPY = {
 };
 
 const $ = (id) => document.getElementById(id);
-const { formatModel, visibleSessions, costState, entrypointLabel } = window.SessionsModel;
+const { formatModel, visibleSessions, costState, entrypointLabel, sessionState, liveSummary, sumSessions } = window.SessionsModel;
 let status = null;
 let sessions = null;
 // busy: "<id>:<action>" of buttons waiting on the main process. results: the last button result
 // per session id, so it survives the list being rebuilt.
-const view = { tab: "limits", filter: "all", query: "", expanded: new Set(), busy: new Set(), results: new Map() };
+// states: each row's last drawn state (working, idle…), to fade a change in.
+const view = { tab: "limits", range: "day", filter: "all", query: "", expanded: new Set(), busy: new Set(), results: new Map(), states: new Map() };
 
 function formatDuration(ms) {
   const minutes = Math.max(0, Math.round(ms / 60_000));
@@ -130,6 +215,12 @@ function formatDuration(ms) {
   if (days) return `${days}d ${hours}h`;
   if (hours) return `${hours}h ${mins}m`;
   return `${mins}m`;
+}
+
+function formatAge(ms) {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 60) return `${minutes}m`;
+  return minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
 }
 
 function formatTokens(n) {
@@ -177,22 +268,48 @@ function el(tag, className, text) {
   return node;
 }
 
+function icon(name, extra) {
+  const node = el("span", `icon icon-${name}${extra ? ` ${extra}` : ""}`);
+  node.setAttribute("aria-hidden", "true");
+  return node;
+}
+
+// The provider icon of a session. While the session is working it turns and breathes; rows are
+// rebuilt often (search, 30 s tick), so the animation is started at the place the wall clock says it
+// should be at, not from zero each time. The two delays match "spin, breathe" in styles.css.
+function sessionIcon(tool, working) {
+  const node = icon(tool, `s-icon${working ? " working" : ""}`);
+  if (working) {
+    const t = Date.now();
+    node.style.animationDelay = `-${t % (tool === "codex" ? 12000 : 9000)}ms, -${t % 2600}ms`;
+  }
+  return node;
+}
+
+// The bar shows what is left; it turns amber under 30% left and red under 10% left.
+function leftLevel(left) {
+  if (left < 10) return "high";
+  if (left < 30) return "mid";
+  return "";
+}
+
 function renderWindow(window) {
   const row = el("div", "window");
+  const left = Math.max(0, Math.min(100, window.remainingPercent));
   const head = el("div", "window-head");
-  head.append(el("span", "window-label", window.label), el("span", "window-left", COPY.left(Math.round(window.remainingPercent))));
+  const label = el("span", "window-label", window.label);
+  label.title = window.label;
+  head.append(label, el("span", "window-left", COPY.left(Math.round(window.remainingPercent))));
   const bar = el("div", "bar");
   bar.setAttribute("role", "progressbar");
-  bar.setAttribute("aria-label", `${window.label} usage`);
+  bar.setAttribute("aria-label", COPY.windowUsage(window.label, Math.round(window.usedPercent)));
   bar.setAttribute("aria-valuemin", "0");
   bar.setAttribute("aria-valuemax", "100");
   bar.setAttribute("aria-valuenow", String(Math.round(window.usedPercent)));
-  const fill = el("div", `fill ${level(window.usedPercent)}`);
-  fill.style.width = `${window.usedPercent}%`;
+  const fill = el("div", `fill ${leftLevel(left)}`.trim());
+  fill.style.width = `${left}%`;
   bar.append(fill);
-  const foot = el("div", "window-foot");
-  foot.append(el("span", "", COPY.used(Math.round(window.usedPercent))), el("span", "reset", resetText(window)));
-  row.append(head, bar, foot);
+  row.append(head, bar, el("div", "window-foot", resetText(window)));
   return row;
 }
 
@@ -208,18 +325,26 @@ function cardTodayText(today) {
   return null;
 }
 
+const TWO_COLUMN_LABEL = 12;
+
 function renderCard(provider, today) {
-  const card = el("article", `card ${provider.status}`);
-  const head = el("div", "card-head");
-  head.append(el("h2", "", COPY.providers[provider.provider] || provider.provider));
+  const card = el("article", `prov ${provider.provider} ${provider.status}`);
+  const head = el("div", "prov-head");
+  head.append(icon(provider.provider, "prov-icon"), el("h2", "", COPY.providers[provider.provider] || provider.provider));
   if (provider.plan) head.append(el("span", "plan", provider.plan));
   card.append(head);
   const meta = [COPY.updated(ageText(provider.fetchedAt)), COPY.sources[provider.source]].filter(Boolean).join(" · ");
   card.append(el("p", "meta", meta));
-  for (const window of provider.windows) card.append(renderWindow(window));
+  if (provider.windows.length) {
+    // Side by side only when both labels are short enough to be read in half the width.
+    const two = provider.windows.length === 2 && provider.windows.every((window) => String(window.label).length <= TWO_COLUMN_LABEL);
+    const windows = el("div", `windows${two ? " two" : ""}`);
+    for (const window of provider.windows) windows.append(renderWindow(window));
+    card.append(windows);
+  }
   if (provider.status !== "ok" || !provider.windows.length) card.append(el("p", "note", statusText(provider)));
   const todayText = cardTodayText(today);
-  if (todayText) card.append(el("p", "card-today", todayText));
+  if (todayText) card.append(el("p", "prov-today", todayText));
   return card;
 }
 
@@ -229,31 +354,45 @@ function costText(usage) {
   return COPY.today.cost(formatMoney(usage.costUSD)) + unpriced;
 }
 
-function renderToday(usage) {
-  const box = $("today");
-  box.replaceChildren();
-  box.hidden = !usage;
-  if (!usage) return;
-  if (usage.status !== "ok") {
-    box.append(el("p", "note", COPY.today[usage.status] || COPY.today.unavailable));
-    return;
+// The big number: today's usage (from the status) or the sum of the 7-day sessions list. Anything
+// not loaded or not readable shows a dash and says why; never a made-up number.
+function totalState() {
+  if (view.range === "week") {
+    if (!sessions || sessions.status === "loading") return { tokens: null, note: COPY.sessions.loading };
+    if (sessions.status !== "ok") return { tokens: null, note: COPY.sessions[sessions.status] || COPY.sessions.unavailable };
+    const sum = sumSessions(sessions.list);
+    const notes = [costText(sum), sum.unread ? COPY.today.unread(sum.unread) : ""].filter(Boolean);
+    return { tokens: sum.tokens, note: notes.join(" · ") };
   }
-  const head = el("div", "today-head");
-  head.append(el("span", "today-title", COPY.today.title), el("span", "today-tokens", COPY.today.tokens(formatTokens(usage.tokens))));
-  box.append(head);
-  const cost = costText(usage);
-  if (cost) box.append(el("p", "today-cost", cost));
+  if (!status) return { tokens: null, note: COPY.loading };
+  const usage = status.usage;
+  if (!usage) return { tokens: null, note: "" };
+  if (usage.status !== "ok") return { tokens: null, note: COPY.today[usage.status] || COPY.today.unavailable };
+  return { tokens: usage.tokens, note: costText(usage) };
+}
+
+function renderTotal() {
+  const total = totalState();
+  const known = Number.isFinite(total.tokens);
+  const text = known ? Math.round(total.tokens).toLocaleString("en-US") : COPY.unknownNumber;
+  const number = $("total-number");
+  number.textContent = text;
+  // Long totals step down a size so the full digits always fit the window.
+  number.className = `total-number${text.length > 13 ? " small" : text.length > 11 ? " medium" : ""}${known ? "" : " unknown"}`;
+  $("total-label").textContent = COPY.today.label;
+  $("total-cost").textContent = total.note;
+  for (const button of $("range").children) button.setAttribute("aria-pressed", String(button.dataset.range === view.range));
 }
 
 function render() {
+  renderTotal();
   const cards = $("cards");
   cards.replaceChildren();
   if (!status) {
     cards.append(el("p", "note", COPY.loading));
     return;
   }
-  $("demo").hidden = !status.demo;
-  renderToday(status.usage);
+  $("demo").hidden = !(status.demo || sessions?.demo);
   const perTool = status.usage?.status === "ok" ? status.usage.providers : {};
   for (const provider of status.providers) cards.append(renderCard(provider, perTool[provider.provider]));
   $("updated").textContent = status.usage?.status === "ok" ? COPY.today.footnote(status.usage.pricesAsOf) : "";
@@ -279,13 +418,13 @@ async function load(force = false) {
 
 // ---- Sessions tab ----
 
-function agoText(ms) {
-  if (!Number.isFinite(ms)) return null;
-  const age = Math.max(0, Date.now() - ms);
-  if (age < 60_000) return COPY.sessions.justNow;
-  if (age < 3_600_000) return COPY.sessions.ago.minutes(Math.floor(age / 60_000));
-  if (age < 86_400_000) return COPY.sessions.ago.hours(Math.floor(age / 3_600_000));
-  return COPY.sessions.ago.days(Math.floor(age / 86_400_000));
+// "working 4m", "idle 1h 20m", "active 3m ago", "2d 3h ago"; without a known start just "working".
+function stateText(session) {
+  const state = sessionState(session, Date.now());
+  // A running state counts up ("1h 20m"); time since the last activity is rounded down to one unit ("5h").
+  const running = state.kind === "working" || state.kind === "idle";
+  const time = state.ms === null ? null : state.ms < 60_000 ? COPY.sessions.underMinute : running ? formatDuration(state.ms) : formatAge(state.ms);
+  return { kind: state.kind, text: COPY.sessions.state[state.kind](time) };
 }
 
 function sessionTitle(session) {
@@ -320,12 +459,13 @@ function contextText(session) {
 function cacheText(session) {
   if (!session.cache) return null;
   const left = session.cache.expiresAt - Date.now();
-  if (left > 0) return COPY.sessions.cacheLeft(Math.ceil(left / 60_000));
+  if (left > 0) return COPY.sessions.cacheLeft(formatDuration(Math.ceil(left / 60_000) * 60_000));
   return isLive(session) ? COPY.sessions.cacheExpired : null;
 }
 
 function rateText(session) {
-  if (!isLive(session)) return null;
+  // An idle session that spent nothing in the last hour needs no "$0.00/h".
+  if (!isLive(session) || session.costPerHour === 0) return null;
   return session.costPerHour === null ? COPY.sessions.perHourUnknown : COPY.sessions.perHour(formatMoney(session.costPerHour));
 }
 
@@ -378,9 +518,10 @@ function renderDetails(session, index) {
   const B = COPY.sessions.buttons;
   // Announced through #s-announce, which is never rebuilt; this copy is only for the eyes.
   const result = el("p", "s-result", view.results.get(session.id) || "");
-  const action = (name, text, run) => {
+  const action = (name, glyph, text, run) => {
     const key = `${session.id}:${name}`;
-    const button = el("button", "", text);
+    const button = el("button", "act");
+    button.append(icon(glyph), el("span", "", text));
     button.type = "button";
     button.dataset.action = name;
     button.dataset.id = session.id;
@@ -402,10 +543,10 @@ function renderDetails(session, index) {
     });
     buttons.append(button);
   };
-  action("resume", B.resume, () => window.tokenMonitor.copySessionText({ sessionId: session.id, kind: "resume" }));
-  if (session.tool === "claude" && session.canFocus && isLive(session)) action("focus", B.focus, () => window.tokenMonitor.focusSession(session.id));
-  action("compact", B.compact, () => window.tokenMonitor.copySessionText({ sessionId: session.id, kind: "compact" }));
-  action("handoff", B.handoff, () => window.tokenMonitor.copySessionText({ sessionId: session.id, kind: "handoff", text: COPY.sessions.handoffPrompt }));
+  action("resume", "copy", B.resume, () => window.tokenMonitor.copySessionText({ sessionId: session.id, kind: "resume" }));
+  if (session.tool === "claude" && session.canFocus && isLive(session)) action("focus", "external", B.focus, () => window.tokenMonitor.focusSession(session.id));
+  action("compact", "compress", B.compact, () => window.tokenMonitor.copySessionText({ sessionId: session.id, kind: "compact" }));
+  action("handoff", "handoff", B.handoff, () => window.tokenMonitor.copySessionText({ sessionId: session.id, kind: "handoff", text: COPY.sessions.handoffPrompt }));
   box.append(buttons, result);
   return box;
 }
@@ -414,12 +555,12 @@ function renderDetails(session, index) {
 // is kept per session and the list is redrawn; focus stays on the same button.
 function showResult(id, text) {
   view.results.set(id, text);
-  if (view.tab === "sessions") renderSessions();
+  renderSessions();
   announce(text);
 }
 
-function announce(text) {
-  const box = $("s-announce");
+function announce(text, boxId = "s-announce") {
+  const box = $(boxId);
   box.textContent = "";
   setTimeout(() => { box.textContent = text; }, 50); // a fresh change, so a repeated text is read again
 }
@@ -430,7 +571,7 @@ function resultText(outcome) {
 }
 
 function renderSessionRow(session, index) {
-  const item = el("li", `s-item${isLive(session) ? " live" : ""}`);
+  const item = el("li", `s-item ${session.tool}${isLive(session) ? " live" : ""}${view.expanded.has(session.id) ? " open" : ""}`);
   const row = el("button", "s-row");
   row.type = "button";
   row.dataset.id = session.id;
@@ -439,22 +580,31 @@ function renderSessionRow(session, index) {
   row.setAttribute("aria-expanded", String(open));
   row.setAttribute("aria-controls", `s-details-${index}`);
 
-  const title = sessionTitle(session);
-  const line1 = el("span", "s-line1");
-  const dot = el("span", `dot ${session.live || "off"}`);
-  dot.setAttribute("aria-hidden", "true");
-  const state = session.live ? COPY.sessions.live[session.live] : COPY.sessions.notLive;
-  line1.append(dot, el("span", "sr-only", `${state}: `), el("span", "s-title", title), sessionCost(session));
+  const toolName = COPY.providers[session.tool] || session.tool;
+  const state = stateText(session);
+  // Remember each row's state so a change (working -> idle) can fade in instead of jumping.
+  const before = view.states.get(session.id);
+  view.states.set(session.id, state.kind);
 
-  const parts = [COPY.providers[session.tool] || session.tool, formatModel(session.model), session.project, agoText(session.lastActivityAt)].filter(Boolean);
-  const line2 = el("span", "s-line2", parts.join(" · "));
+  const line1 = el("span", "s-line1");
+  line1.append(sessionIcon(session.tool, state.kind === "working"), el("span", "sr-only", `${toolName}: `),
+    el("span", "s-title", sessionTitle(session)), sessionCost(session));
+
+  const line2 = el("span", "s-line2");
+  const about = el("span", "s-about");
+  const lead = [formatModel(session.model), session.project].filter(Boolean).join(" · ");
+  // The state stays whole; a long model or folder name is what gets shortened.
+  if (lead) about.append(el("span", "s-lead", lead), el("span", "s-sep", " · "));
+  about.append(el("span", `s-state ${state.kind}${before && before !== state.kind ? " changed" : ""}`, state.text));
+  line2.append(about, el("span", "s-tokens", Number.isFinite(session.tokens) && session.requests ? formatTokens(session.tokens) : ""));
 
   const line3 = el("span", "s-line3");
-  let stats = [contextText(session), rateText(session), cacheText(session)];
-  if (session.requests === null) stats = [COPY.sessions.totalsUnknown];
-  else if (!session.requests) stats = [COPY.sessions.noActivity];
-  line3.append(contextBar(session), el("span", "s-stats", stats.filter(Boolean).join(" · ")));
-  row.append(line1, line2, line3);
+  let left = [contextText(session), rateText(session)].filter(Boolean).join(" · ");
+  let right = cacheText(session) || "";
+  if (session.requests === null) [left, right] = [COPY.sessions.totalsUnknown, ""];
+  else if (!session.requests) [left, right] = [COPY.sessions.noActivity, ""];
+  line3.append(el("span", "s-ctx", left), el("span", "s-cache", right));
+  row.append(line1, line2, line3, contextBar(session));
   row.addEventListener("click", () => {
     if (view.expanded.has(session.id)) {
       view.expanded.delete(session.id);
@@ -498,6 +648,8 @@ function renderSessions() {
   listBox.replaceChildren();
   note.hidden = true;
   $("s-foot").textContent = "";
+  const summary = $("s-summary");
+  summary.hidden = true;
   if (!sessions || sessions.status === "loading") {
     note.hidden = false;
     note.textContent = COPY.sessions.loading;
@@ -508,6 +660,12 @@ function renderSessions() {
     note.textContent = COPY.sessions[sessions.status] || COPY.sessions.unavailable;
     return;
   }
+  const live = liveSummary(sessions.list);
+  const S = COPY.sessions.summary;
+  const parts = [live.working ? S.working(live.working) : "", live.idle ? S.idle(live.idle) : "", live.recent ? S.recent(live.recent) : "",
+    live.costPerHour > 0 ? S.rate(formatMoney(live.costPerHour)) : ""].filter(Boolean);
+  summary.hidden = false;
+  summary.textContent = live.working + live.idle + live.recent ? parts.join(" · ") : S.none;
   const shown = visibleSessions(sessions.list, view);
   // One tool's logs failing must not look like that tool had no sessions.
   const messages = Object.entries(sessions.tools || {}).filter(([, value]) => value === "unavailable").map(([tool]) => COPY.sessions.toolUnavailable[tool]).filter(Boolean);
@@ -532,14 +690,416 @@ async function loadSessions({ force = false } = {}) {
     sessions = { status: "unavailable", list: [] };
   }
   $("demo").hidden = !(status?.demo || sessions?.demo);
+  renderTotal();
   renderSessions();
+  if (view.tab === "assistant") renderNow();
 }
 
-// ---- Tabs ----
+// ---- Assistant view ----
+
+// data: the last "assistant:get" reply. asking: the question being answered. answer: the last
+// question and its reply. results: the last button result per card, as in the Sessions view.
+const helper = { data: null, failed: false, asking: null, answer: null, open: false, busy: new Set(), results: new Map() };
+const INSIGHT_ICONS = { contextFull: "gauge", burnRate: "alert", cacheExpiring: "clock", coldAndFull: "clock", limitLow: "alert", topSpender: "dollar" };
+const ACTION_ICONS = { compact: "copy", handoff: "copy", focus: "external", resume: "copy" };
+
+function runAction(sessionId, name) {
+  if (name === "focus") return window.tokenMonitor.focusSession(sessionId);
+  return window.tokenMonitor.copySessionText({ sessionId, kind: name, text: name === "handoff" ? COPY.sessions.handoffPrompt : undefined });
+}
+
+// Redraws part of the view and puts keyboard focus back on the same button.
+function keepFocus(box, draw) {
+  const active = document.activeElement;
+  const key = active && box.contains(active) ? active.dataset.key : null;
+  draw();
+  if (key) [...box.querySelectorAll("button")].find((button) => button.dataset.key === key)?.focus();
+}
+
+// The buttons under an insight or an answer. `scope` keeps one result line per card.
+function actionRow(scope, sessionId, actions, redraw) {
+  const box = el("div", "a-actions");
+  for (const name of actions) {
+    if (!ACTION_ICONS[name]) continue;
+    const key = `${scope}:${sessionId}:${name}`;
+    const button = el("button", "act");
+    button.type = "button";
+    button.dataset.key = key;
+    button.title = COPY.sessions.buttons[name];
+    button.setAttribute("aria-label", COPY.sessions.buttons[name]);
+    button.append(icon(ACTION_ICONS[name]), el("span", "", COPY.assistant.buttons[name]));
+    setBusy(button, helper.busy.has(key));
+    button.addEventListener("click", async () => {
+      if (helper.busy.has(key)) return;
+      helper.busy.add(key);
+      setBusy(button, true);
+      let text;
+      try {
+        text = resultText(await runAction(sessionId, name));
+      } catch {
+        text = COPY.sessions.results.notFound;
+      } finally {
+        helper.busy.delete(key);
+      }
+      helper.results.set(scope, text);
+      redraw();
+      announce(text, "a-announce");
+    });
+    box.append(button);
+  }
+  return box;
+}
+
+function renderNow() {
+  const list = $("a-now");
+  const note = $("a-now-note");
+  list.replaceChildren();
+  note.hidden = true;
+  const say = (text) => {
+    note.hidden = false;
+    note.textContent = text;
+  };
+  if (!sessions || sessions.status === "loading") return say(COPY.assistant.loading);
+  if (sessions.status !== "ok") return say(COPY.sessions[sessions.status] || COPY.sessions.unavailable);
+  const live = sessions.list.filter(isLive);
+  if (!live.length) return say(COPY.assistant.nowEmpty);
+  for (const session of live) {
+    const state = stateText(session);
+    const row = el("li", `a-row ${session.tool}`);
+    const line1 = el("div", "a-row-line");
+    line1.append(sessionIcon(session.tool, state.kind === "working"),
+      el("span", "sr-only", `${COPY.providers[session.tool] || session.tool}: `), el("span", "a-row-title", sessionTitle(session)));
+    const rate = rateText(session);
+    if (rate) line1.append(el("span", "a-row-rate", rate));
+    const line2 = el("div", "a-row-line a-row-sub");
+    line2.append(el("span", `s-state ${state.kind}`, state.text));
+    if (Number.isFinite(session.contextPct)) {
+      const pct = Math.round(session.contextPct);
+      const number = el("span", "a-row-pct", COPY.assistant.contextShort(pct));
+      number.setAttribute("aria-hidden", "true");
+      line2.append(contextBar(session), number, el("span", "sr-only", COPY.assistant.contextLabel(pct)));
+    } else {
+      line2.append(el("span", "a-row-pct", COPY.sessions.contextUnknown));
+    }
+    row.append(line1, line2);
+    list.append(row);
+  }
+}
+
+// The words an insight needs: who it is about and its numbers, already formatted.
+function insightParts(insight) {
+  const d = insight.data || {};
+  if (insight.kind === "limitLow") {
+    const left = Date.parse(d.resetsAt) - Date.now();
+    return {
+      name: COPY.assistant.limitName(COPY.providers[d.provider] || d.provider, d.label),
+      values: { left: Math.round(d.left), reset: left > 0 ? formatDuration(left) : null },
+    };
+  }
+  const known = sessions?.list?.find((item) => item.id === insight.sessionId);
+  return {
+    name: insight.session?.title || (known ? sessionTitle(known) : COPY.sessions.untitled),
+    values: {
+      pct: Math.round(d.contextPct),
+      rate: Number.isFinite(d.costPerHour) ? formatMoney(d.costPerHour) : "",
+      minutes: d.expiresInMin,
+      share: d.sharePct,
+      cost: Number.isFinite(d.costUSD) ? formatMoney(d.costUSD) : "",
+      total: Number.isFinite(d.totalUSD) ? formatMoney(d.totalUSD) : "",
+    },
+  };
+}
+
+function renderInsights() {
+  const list = $("a-insights");
+  const note = $("a-attn-note");
+  keepFocus(list, () => {
+    list.replaceChildren();
+    note.hidden = true;
+    note.replaceChildren();
+    if (!helper.data) {
+      note.hidden = false;
+      note.textContent = helper.failed ? COPY.assistant.unavailable : COPY.assistant.loading;
+      return;
+    }
+    const shown = helper.data.insights.filter((insight) => COPY.assistant.insights[insight.kind]);
+    if (!shown.length) {
+      note.hidden = false;
+      note.append(icon("check", "a-ok"), el("span", "", COPY.assistant.attentionEmpty));
+      return;
+    }
+    for (const insight of shown) {
+      const scope = `insight:${insight.id}`;
+      const parts = insightParts(insight);
+      const card = el("li", `a-card ${insight.severity === "warn" ? "warn" : "info"}`);
+      const main = el("div", "a-card-main");
+      const text = el("p", "a-card-text");
+      text.append(el("span", "sr-only", COPY.assistant.severity[insight.severity] || ""), el("strong", "", parts.name),
+        COPY.assistant.insights[insight.kind](parts.values));
+      main.append(icon(INSIGHT_ICONS[insight.kind] || "alert", "a-card-icon"), text);
+      card.append(main);
+      const actions = insight.session ? (insight.actions || []) : [];
+      if (actions.length) card.append(actionRow(scope, insight.session.id, actions, renderInsights));
+      if (helper.results.has(scope)) card.append(el("p", "a-result", helper.results.get(scope)));
+      list.append(card);
+    }
+  });
+}
+
+function renderAnswer() {
+  const box = $("a-answer");
+  const A = COPY.assistant;
+  setBusy($("a-send"), Boolean(helper.asking));
+  for (const chip of $("a-presets").children) setBusy(chip, Boolean(helper.asking));
+  keepFocus(box, () => {
+    box.replaceChildren();
+    box.hidden = !helper.asking && !helper.answer;
+    if (helper.asking) {
+      const wait = el("div", "a-wait");
+      wait.append(icon("sparkles", "pulse"), el("span", "", helper.asking.ai ? A.thinkingAi : A.thinking));
+      box.append(el("p", "a-question", helper.asking.question), wait);
+      return;
+    }
+    if (!helper.answer) return;
+    const { question, result } = helper.answer;
+    box.append(el("p", "a-question", question));
+    if (!result.ok) {
+      // AI answers being off is not a failure: a hint with the way to turn them on, not an alert.
+      const off = result.code === "aiOff";
+      const error = el("p", `a-error${off ? " hint" : ""}`);
+      error.append(icon(off ? "sparkles" : "alert"), el("span", "", A.errors[result.code] || A.errors.failed));
+      box.append(error);
+      if (result.code === "aiOff") {
+        const button = el("button", "act a-turn-on");
+        button.type = "button";
+        button.dataset.key = "turn-on";
+        button.append(icon("sparkles"), el("span", "", A.turnOn));
+        button.addEventListener("click", () => setSetting({ aiEnabled: true }).then(() => $("a-input").focus()));
+        box.append(button);
+      }
+      return;
+    }
+    box.append(el("p", "a-text", result.answer || ""));
+    for (const item of result.sessions || []) {
+      if (!item.actions?.length) continue;
+      const scope = `answer:${item.id}`;
+      const known = sessions?.list?.find((entry) => entry.id === item.id);
+      const row = el("div", `a-answer-session ${item.tool}`);
+      const name = el("p", "a-answer-name");
+      name.append(icon(item.tool, "s-icon"), el("span", "a-row-title", item.title || (known ? sessionTitle(known) : COPY.sessions.untitled)));
+      row.append(name, actionRow(scope, item.id, item.actions, renderAnswer));
+      if (helper.results.has(scope)) row.append(el("p", "a-result", helper.results.get(scope)));
+      box.append(row);
+    }
+    // A preset the AI couldn't answer was worked out here instead; say why.
+    if (result.code && A.errors[result.code]) box.append(el("p", "a-fallback", A.fallback(A.errors[result.code])));
+    const source = el("p", "a-source");
+    source.append(icon(result.source === "ai" ? "sparkles" : "check"), el("span", "", A.sources[result.source] || A.sources.local));
+    box.append(source);
+  });
+}
+
+function renderSettings() {
+  const A = COPY.assistant;
+  const settings = helper.data?.settings || { aiEnabled: false, shareNames: true };
+  $("a-ai").setAttribute("aria-checked", String(settings.aiEnabled));
+  $("a-ai-label").textContent = A.aiLabel(settings.aiEnabled);
+  $("a-names").setAttribute("aria-checked", String(settings.shareNames));
+  $("a-limits").setAttribute("aria-checked", String(limitsOn));
+  $("a-limits-label").textContent = COPY.limitsSwitch.label;
+  $("a-limits-hint").textContent = COPY.limitsSwitch.hint;
+  // With AI answers off the input says so and the send button steps back; the chips still work.
+  $("a-input").placeholder = settings.aiEnabled ? A.inputLabel : A.inputOff;
+  $("a-send").classList.toggle("muted", !settings.aiEnabled);
+  $("a-sent-note").textContent = A.sentNote(settings.aiEnabled);
+  $("a-sent-toggle").setAttribute("aria-expanded", String(helper.open));
+  $("a-sent").hidden = !helper.open;
+  const preview = helper.data?.preview || "";
+  if ($("a-preview").textContent !== preview) $("a-preview").textContent = preview;
+}
+
+// ---- Welcome (first launch) and the plan-limits switch ----
+
+let limitsOn = true;
+
+function renderWelcome(info) {
+  const W = COPY.welcome;
+  $("w-title").textContent = W.title;
+  $("w-lead").textContent = W.lead;
+  const points = W.points.map(([name, text]) => {
+    const item = el("li", "w-point");
+    item.append(icon(name), el("span", "", text));
+    return item;
+  });
+  $("w-points").replaceChildren(...points);
+  $("w-limits-label").textContent = W.limitsLabel;
+  $("w-limits-hint").textContent = W.limitsHint;
+  $("w-login-label").textContent = W.loginLabel;
+  $("w-login-row").hidden = !info.packaged;
+  $("w-start").textContent = W.start;
+  $("w-foot").textContent = W.foot;
+  $("welcome").hidden = false;
+  $("w-start").focus();
+}
+
+async function checkWelcome() {
+  let info = null;
+  try {
+    info = await window.tokenMonitor.getWelcome();
+  } catch {
+    return;
+  }
+  limitsOn = info.limits !== false;
+  if (info.show) renderWelcome(info);
+}
+
+for (const id of ["w-limits", "w-login"]) {
+  $(id).addEventListener("click", (event) => {
+    const button = event.currentTarget;
+    button.setAttribute("aria-checked", String(button.getAttribute("aria-checked") !== "true"));
+  });
+}
+$("w-start").addEventListener("click", async () => {
+  const choice = { limits: $("w-limits").getAttribute("aria-checked") === "true" };
+  if (!$("w-login-row").hidden) choice.openAtLogin = $("w-login").getAttribute("aria-checked") === "true";
+  try {
+    const result = await window.tokenMonitor.finishWelcome(choice);
+    limitsOn = result.limits !== false;
+  } catch {
+    return; // stay on the welcome screen
+  }
+  $("welcome").hidden = true;
+  load();
+});
+$("a-limits").addEventListener("click", async () => {
+  try {
+    const result = await window.tokenMonitor.setLimits(!limitsOn);
+    limitsOn = result.limits !== false;
+  } catch {
+    // keep showing the setting that is in force
+  }
+  renderSettings();
+  load();
+});
+
+function renderAssistant() {
+  renderNow();
+  renderInsights();
+  renderAnswer();
+  renderSettings();
+}
+
+// Reads the insights, the two settings and the preview. This never asks the AI anything.
+async function loadAssistant() {
+  try {
+    helper.data = await window.tokenMonitor.getAssistant();
+    helper.failed = false;
+  } catch {
+    helper.failed = true;
+  }
+  renderInsights();
+  renderSettings();
+}
+
+async function setSetting(patch) {
+  try {
+    const settings = await window.tokenMonitor.setAssistantSettings(patch);
+    if (helper.data && settings) helper.data.settings = settings;
+  } catch {
+    // The switches keep showing the setting that is really in force.
+  }
+  renderSettings();
+  await loadAssistant(); // the preview follows the titles setting
+}
+
+// The only place a question leaves the page: a preset chip, the Ask button or Enter.
+async function ask({ preset = null, question = "" }) {
+  if (helper.asking) return;
+  const text = preset ? COPY.assistant.questions[preset] : question.trim();
+  if (!text) {
+    $("a-input").focus();
+    return;
+  }
+  const settings = helper.data?.settings;
+  // "How long" is always worked out on this Mac, with AI answers on or off.
+  helper.asking = { question: text, ai: Boolean(settings?.aiEnabled) && !status?.demo && preset !== "howLong" };
+  for (const scope of [...helper.results.keys()]) if (scope.startsWith("answer:")) helper.results.delete(scope);
+  renderAnswer();
+  announce(helper.asking.ai ? COPY.assistant.thinkingAi : COPY.assistant.thinking, "a-announce");
+  $("a-answer").scrollIntoView({ block: "nearest" });
+  let result;
+  try {
+    result = await window.tokenMonitor.askAssistant(preset ? { preset } : { question: text });
+  } catch {
+    result = null;
+  }
+  if (!result || typeof result !== "object") result = { ok: false, code: "failed", sessions: [] };
+  helper.asking = null;
+  helper.answer = { question: text, result };
+  if (result.ok && !preset) $("a-input").value = "";
+  renderAnswer();
+  // Show the whole answer; when it is taller than the space left, start the view at "Ask".
+  const box = $("a-answer");
+  if (box.getBoundingClientRect().bottom > document.querySelector(".views").getBoundingClientRect().bottom) $("a-ask-head").scrollIntoView({ block: "start" });
+  announce(result.ok ? result.answer : COPY.assistant.errors[result.code] || COPY.assistant.errors.failed, "a-announce");
+}
+
+function setUpAssistant() {
+  const A = COPY.assistant;
+  $("a-now-head").textContent = A.now;
+  $("a-attn-head").textContent = A.attention;
+  $("a-ask-head").textContent = A.ask;
+  for (const [preset, label] of Object.entries(A.presets)) {
+    const chip = el("button", "chip", label);
+    chip.type = "button";
+    chip.title = A.questions[preset];
+    chip.setAttribute("aria-label", A.questions[preset]);
+    chip.dataset.preset = preset;
+    chip.addEventListener("click", () => ask({ preset }));
+    $("a-presets").append(chip);
+  }
+  $("a-input").placeholder = A.inputLabel;
+  $("a-input").setAttribute("aria-label", A.inputLabel);
+  $("a-send").setAttribute("aria-label", A.send);
+  $("a-send").title = A.send;
+  $("a-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    ask({ question: $("a-input").value });
+  });
+  $("a-ai-hint").textContent = A.aiHint;
+  $("a-names-label").textContent = A.namesLabel;
+  $("a-names-hint").textContent = A.namesHint;
+  $("a-ai").setAttribute("aria-labelledby", "a-ai-label");
+  $("a-names").setAttribute("aria-labelledby", "a-names-label");
+  $("a-ai").addEventListener("click", () => setSetting({ aiEnabled: $("a-ai").getAttribute("aria-checked") !== "true" }));
+  $("a-names").addEventListener("click", () => setSetting({ shareNames: $("a-names").getAttribute("aria-checked") !== "true" }));
+  $("a-sent-label").textContent = A.sentLabel;
+  $("a-preview").setAttribute("aria-label", A.previewLabel);
+  $("a-sent-toggle").addEventListener("click", () => {
+    helper.open = !helper.open;
+    renderSettings();
+    if (helper.open) $("a-sent").scrollIntoView({ block: "nearest" });
+  });
+}
+
+// ---- Views ----
+
+// The bottom bar's views, in order. A view needs a #tab-<name> button and a #view-<name> section;
+// VIEW_SHOWN[name] (optional) runs each time the view is opened.
+const VIEWS = ["limits", "sessions", "assistant"];
+const VIEW_SHOWN = {
+  sessions: () => loadSessions(),
+  assistant: () => {
+    renderAssistant();
+    loadSessions();
+    loadAssistant();
+  },
+};
 
 function selectTab(tab, { focus = false } = {}) {
+  if (!VIEWS.includes(tab)) return;
   view.tab = tab;
-  for (const name of ["limits", "sessions"]) {
+  for (const name of VIEWS) {
     const button = $(`tab-${name}`);
     const selected = name === tab;
     button.setAttribute("aria-selected", String(selected));
@@ -547,44 +1107,93 @@ function selectTab(tab, { focus = false } = {}) {
     $(`view-${name}`).hidden = !selected;
     if (selected && focus) button.focus();
   }
-  if (tab === "sessions") loadSessions();
+  document.querySelector(".views").scrollTop = 0;
+  VIEW_SHOWN[tab]?.();
+}
+
+// The sessions list feeds the Sessions view, the Assistant's "Now" rows and the 7-day total.
+const needsSessions = () => view.tab !== "limits" || view.range === "week";
+
+function selectRange(range) {
+  view.range = range;
+  renderTotal();
+  if (range === "week") loadSessions();
 }
 
 $("title").textContent = COPY.title;
-$("refresh").textContent = COPY.refresh;
-$("quit").textContent = COPY.quit;
+for (const [id, text] of [["refresh", COPY.refresh], ["quit", COPY.quit]]) {
+  $(id).setAttribute("aria-label", text);
+  $(id).title = text;
+}
 $("demo").textContent = COPY.demo;
+$("range").setAttribute("aria-label", COPY.ranges.label);
+for (const button of $("range").children) {
+  button.textContent = COPY.ranges[button.dataset.range];
+  button.addEventListener("click", () => selectRange(button.dataset.range));
+}
 $("tabs").setAttribute("aria-label", COPY.tabs.label);
-$("tab-limits").textContent = COPY.tabs.limits;
-$("tab-sessions").textContent = COPY.tabs.sessions;
+for (const name of VIEWS) {
+  const button = $(`tab-${name}`);
+  button.querySelector(".tab-label").textContent = COPY.tabs[name];
+  button.addEventListener("click", () => selectTab(name));
+}
+setUpAssistant();
 $("chips").setAttribute("aria-label", COPY.sessions.filterLabel);
-$("search").setAttribute("aria-label", COPY.sessions.search);
+$("search").setAttribute("aria-label", COPY.sessions.searchLabel);
 $("search").placeholder = COPY.sessions.searchPlaceholder;
 $("refresh").addEventListener("click", () => {
   if (isBusy($("refresh"))) return;
-  load(true);
-  if (view.tab === "sessions") loadSessions({ force: true });
+  load(true).catch(() => {}).then(() => view.tab === "assistant" && loadAssistant());
+  if (needsSessions()) loadSessions({ force: true }).then(() => view.tab === "assistant" && loadAssistant());
 });
 $("quit").addEventListener("click", () => window.tokenMonitor.quit());
-$("tab-limits").addEventListener("click", () => selectTab("limits"));
-$("tab-sessions").addEventListener("click", () => selectTab("sessions"));
 $("tabs").addEventListener("keydown", (event) => {
   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
   event.preventDefault();
-  const next = event.key === "Home" ? "limits" : event.key === "End" ? "sessions" : view.tab === "limits" ? "sessions" : "limits";
-  selectTab(next, { focus: true });
+  const at = VIEWS.indexOf(view.tab);
+  const next = event.key === "Home" ? 0 : event.key === "End" ? VIEWS.length - 1 : (at + (event.key === "ArrowRight" ? 1 : -1) + VIEWS.length) % VIEWS.length;
+  selectTab(VIEWS[next], { focus: true });
 });
 $("search").addEventListener("input", (event) => {
   view.query = event.target.value;
   renderSessions();
 });
-window.tokenMonitor.onShown(() => load());
-window.tokenMonitor.onSessionsUpdated(() => {
-  if (view.tab === "sessions") loadSessions();
+// Bars grow in once when the window opens ("status:shown"), never on a background refresh
+// ("status:updated", "sessions:updated", the 30 s tick). A background update that lands while they
+// are still growing waits until they are done, so the new bars it draws do not grow a second time.
+const ARRIVE_MS = 900;
+let arriveUntil = 0;
+function arrive() {
+  if (document.documentElement.classList.contains("arrive")) return;
+  document.documentElement.classList.add("arrive");
+  arriveUntil = Date.now() + ARRIVE_MS;
+  setTimeout(() => document.documentElement.classList.remove("arrive"), ARRIVE_MS);
+}
+const afterArrive = (run) => {
+  const wait = arriveUntil - Date.now();
+  if (wait > 0) setTimeout(run, wait + 20);
+  else run();
+};
+const reload = () => load().catch(() => {}).then(() => view.tab === "assistant" && loadAssistant());
+arrive();
+window.tokenMonitor.onShown(() => {
+  arrive();
+  reload();
 });
+window.tokenMonitor.onUpdated(() => afterArrive(reload));
+window.tokenMonitor.onSessionsUpdated(() => afterArrive(() => {
+  if (needsSessions()) loadSessions();
+  if (view.tab === "assistant") loadAssistant();
+}));
 setInterval(() => {
   render(); // keep the countdowns current
   if (view.tab === "sessions") renderSessions();
+  // The insights are rules over numbers this Mac already has; re-reading them asks no AI.
+  if (view.tab === "assistant") {
+    renderNow();
+    loadAssistant();
+  }
 }, 30_000);
 render();
+checkWelcome();
 load();

@@ -22,6 +22,21 @@ const CODEX_WORKING_MS = 2 * MINUTE;
 const CODEX_RECENT_MS = 30 * MINUTE;
 const LIVE_RANK = { busy: 0, working: 0, idle: 1, recent: 1 };
 
+// Local midnight of the day `now` falls in (calendar-based, so DST days are handled).
+function localDayStart(now) {
+  const day = new Date(now);
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+}
+
+// API-equivalent cost of the events since local midnight: 0 when there were none, null when none of
+// today's tokens could be priced (a partly priced day gives the priced part, like the session total).
+// `unpricedTodayTokens` says how many of today's tokens are missing from that cost.
+function today(events, now) {
+  const start = localDayStart(now);
+  const totals = totalsOf(events.filter((event) => event.ts >= start));
+  return { costTodayUSD: totals.costUSD, unpricedTodayTokens: totals.unpricedTokens };
+}
+
 const projectName = (cwd) => (typeof cwd === "string" && cwd ? path.basename(cwd.replace(/[\\/]+$/, "")) || null : null);
 const round4 = (n) => Math.round(n * 1e4) / 1e4;
 
@@ -122,6 +137,8 @@ function claudeSession(id, events, info, live, now, { logsRead = true } = {}) {
     project: projectName(cwd),
     entrypoint: live?.entrypoint || null,
     live: liveState,
+    // When a live session last switched between working and idle; unknown stays null.
+    statusSince: live && live.status && Number.isFinite(live.statusSince) ? live.statusSince : null,
     model: lastMain?.model || events.at(-1)?.model || null,
     models: totals.models,
     startedAt: Number.isFinite(startedAt) ? startedAt : null,
@@ -130,6 +147,7 @@ function claudeSession(id, events, info, live, now, { logsRead = true } = {}) {
     tokens: totals.tokens,
     tokensByType: totals.tokensByType,
     costUSD: totals.costUSD,
+    ...(logsRead ? today(events, now) : { costTodayUSD: null, unpricedTodayTokens: null }),
     unpricedTokens: totals.unpricedTokens,
     ...contextFields(prompt, lastMain ? claudeContextWindow(lastMain.model) : null),
     costPerHour: liveState && logsRead ? costPerHour(events, now) : null,
@@ -171,6 +189,7 @@ function codexSession(id, events, group, threads, names, now) {
     project: projectName(root?.cwd),
     entrypoint: root?.originator || null,
     live: liveState,
+    statusSince: null, // Codex does not record when a thread went idle
     model: events.at(-1)?.model || null,
     models: totals.models,
     startedAt,
@@ -179,6 +198,7 @@ function codexSession(id, events, group, threads, names, now) {
     tokens: totals.tokens,
     tokensByType: totals.tokensByType,
     costUSD: totals.costUSD,
+    ...today(events, now),
     unpricedTokens: totals.unpricedTokens,
     ...contextFields(root?.context?.tokens, root?.context?.window ?? root?.window),
     costPerHour: liveState ? costPerHour(events, now) : null,
@@ -226,8 +246,8 @@ function buildSessions({ claude, codex, live = new Map(), now, windowStart, incl
   return { status, tools, since: new Date(windowStart).toISOString(), pricesAsOf: PRICES_AS_OF, contextAsOf: CONTEXT_AS_OF, list: sortSessions(visible) };
 }
 
-const PUBLIC_FIELDS = ["id", "tool", "title", "project", "entrypoint", "live", "model", "models", "startedAt", "lastActivityAt", "requests", "tokens",
-  "tokensByType", "costUSD", "unpricedTokens", "contextTokens", "contextWindow", "contextPct", "costPerHour", "cache", "compactions", "subagents", "canFocus"];
+const PUBLIC_FIELDS = ["id", "tool", "title", "project", "entrypoint", "live", "statusSince", "model", "models", "startedAt", "lastActivityAt",
+  "requests", "tokens", "tokensByType", "costUSD", "costTodayUSD", "unpricedTokens", "unpricedTodayTokens", "contextTokens", "contextWindow", "contextPct", "costPerHour", "cache", "compactions", "subagents", "canFocus"];
 
 // What the window may see: no folder paths, pids or ttys.
 function publicSession(session) {

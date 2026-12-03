@@ -4,21 +4,31 @@
 // permission needed). Not part of the app.
 //
 //   npx electron scripts/capture.js --demo --out docs/screenshot-demo.png
-//   npx electron scripts/capture.js --demo --tab sessions --out docs/screenshot-sessions-demo.png
+//   npx electron scripts/capture.js --demo --tab sessions --expand --out docs/screenshot-sessions-demo.png
+//   npx electron scripts/capture.js --demo --range week --out /tmp/week.png
 //   npx electron scripts/capture.js --out /tmp/real.png     # real data; may show the Keychain prompt
 //   npx electron scripts/capture.js --tab sessions --redact --out /tmp/sessions.png
 //
+//   npx electron scripts/capture.js --demo --tab assistant --ask wrapUp --out docs/screenshot-assistant-demo.png
+//
+// --tab limits|sessions|assistant picks the view, --expand opens the first session row,
+// --range week switches the total to 7 days. --ask wrapUp|howLong|spend clicks that question in the
+// Assistant view first, and --sent opens "See exactly what's sent". No capture ever asks Claude:
+// AI answers stay off here, so questions are answered from the numbers (or the demo text).
 // --redact replaces session titles with "Session 1", "Session 2"…, project folders with
-// "project-a", "project-b"… and session ids with placeholders before the page sees them, so a
-// real-data screenshot can be shared. Copy and "Go to session" do nothing here.
+// "project-a", "project-b"… and session ids with placeholders before the page or the assistant
+// sees them, so a real-data screenshot can be shared: insights, answers and the preview of what
+// would be sent are all built from the redacted list. Copy and "Go to session" do nothing here.
 
 const path = require("node:path");
 const fs = require("node:fs");
-const { app, BrowserWindow, ipcMain, nativeTheme } = require("electron");
+const { app, BrowserWindow, ipcMain } = require("electron");
 const { collectStatus } = require("../src/status");
 const { demoStatus, demoSessions } = require("../src/demo");
 const { createLocalCollector } = require("../src/usage/today");
 const { publicSessions } = require("../src/usage/sessions");
+const { createAssistant } = require("../src/assistant");
+const { PRESETS } = require("../src/assistant/snapshot");
 
 const args = process.argv.slice(2);
 const option = (name) => {
@@ -27,10 +37,17 @@ const option = (name) => {
 };
 const DEMO = args.includes("--demo");
 const REDACT = args.includes("--redact");
-const TAB = option("--tab") || "limits";
+const TABS = ["limits", "sessions", "assistant"];
+const TAB = TABS.includes(option("--tab")) ? option("--tab") : "limits";
+const EXPAND = args.includes("--expand");
+const ASK = PRESETS.includes(option("--ask")) ? option("--ask") : null;
+const SENT = args.includes("--sent");
+const RANGE = option("--range") === "week" ? "week" : "day";
 const OUT = path.resolve(option("--out") || "capture.png");
-const THEME = option("--theme") || "light";
-const SIZE = { width: 360, height: 660 };
+const SIZE = { width: 380, height: 700 };
+// The real window is transparent around the rounded panel; a screenshot gets a dark desktop stand-in.
+const BACKDROP = "#15181d";
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function letters(n) {
   let out = "";
@@ -53,7 +70,6 @@ function redact(sessions) {
 }
 
 app.whenReady().then(async () => {
-  nativeTheme.themeSource = THEME;
   let status;
   let sessions;
   if (DEMO) {
@@ -71,12 +87,21 @@ app.whenReady().then(async () => {
   ipcMain.handle("sessions:copy", () => ({ ok: false, code: "demo" }));
   ipcMain.handle("sessions:focus", () => ({ ok: false, code: "demo" }));
   ipcMain.handle("app:quit", () => app.quit());
+  ipcMain.handle("welcome:get", () => ({ show: args.includes("--welcome"), limits: true, packaged: true }));
+  ipcMain.handle("welcome:done", () => ({ show: false, limits: true }));
+  ipcMain.handle("limits:set", (_event, request) => ({ limits: Boolean(request?.on) }));
+  // The assistant gets the same (possibly redacted) list as the page. Settings stay in memory with
+  // AI answers off, so nothing here can start Claude Code.
+  const assistant = createAssistant({ getSessions: () => sessions, getStatus: () => status, demo: DEMO });
+  ipcMain.handle("assistant:get", () => assistant.state());
+  ipcMain.handle("assistant:ask", (_event, request) => assistant.ask({ question: request?.question, preset: request?.preset }));
+  ipcMain.handle("assistant:set", (_event, patch) => assistant.set({ shareNames: patch?.shareNames }));
 
   const win = new BrowserWindow({
     ...SIZE,
     show: false,
     frame: false,
-    backgroundColor: THEME === "dark" ? "#1c1c1e" : "#f7f7f5",
+    backgroundColor: BACKDROP,
     webPreferences: {
       preload: path.join(__dirname, "..", "src", "preload.js"),
       contextIsolation: true,
@@ -86,14 +111,24 @@ app.whenReady().then(async () => {
     },
   });
   await win.loadFile(path.join(__dirname, "..", "src", "ui", "index.html"));
-  await new Promise((resolve) => setTimeout(resolve, 800)); // let the first getStatus render
-  if (TAB === "sessions") {
-    await win.webContents.executeJavaScript('document.getElementById("tab-sessions").click()');
-    await new Promise((resolve) => setTimeout(resolve, 300));
+  await wait(800); // let the first getStatus render
+  if (RANGE === "week") await win.webContents.executeJavaScript('document.getElementById("range-week").click()');
+  if (TAB !== "limits") await win.webContents.executeJavaScript(`document.getElementById("tab-${TAB}").click()`);
+  await wait(300);
+  if (EXPAND) {
     // Open the first row so the details and buttons show up in the screenshot.
     await win.webContents.executeJavaScript('document.querySelector(".s-row")?.click()');
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await wait(300);
   }
+  if (TAB === "assistant" && ASK) {
+    await win.webContents.executeJavaScript(`document.querySelector('#a-presets [data-preset="${ASK}"]')?.click()`);
+    await wait(400);
+  }
+  if (TAB === "assistant" && SENT) {
+    await win.webContents.executeJavaScript('document.getElementById("a-sent-toggle").click()');
+    await wait(300);
+  }
+  await wait(900); // bars finish growing in
   const image = await win.webContents.capturePage();
   fs.writeFileSync(OUT, image.toPNG());
   console.log(`saved ${OUT} (${image.getSize().width}x${image.getSize().height})`);

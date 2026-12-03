@@ -9,6 +9,15 @@ written fresh rather than copied. Relevant upstream commits:
 - `b01f2f33` — Claude and Codex limits (Claude OAuth usage endpoint, Codex app-server RPC)
 - `cc79febc` — Codex limits over ChatGPT's usage endpoint
 
+The window's visual style (dark slate panel, monospace labels, large total, thin limit bars) is adapted
+from token-monitor's renderer, and the two provider icons in `src/ui/icons/` (`claude.svg`, `codex.svg`)
+are copied from its `assets/icons/` with only the inline size and style attributes removed. The other
+icons in that folder were drawn for Token Guardian.
+
+The Claude mark is a trademark of Anthropic and the OpenAI mark is a trademark of OpenAI. They are used
+only to identify the tools whose usage is shown; Token Guardian is not affiliated with or endorsed by
+either company.
+
 ```
 MIT License
 

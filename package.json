@@ -8,7 +8,8 @@
   "scripts": {
     "start": "electron .",
     "demo": "TOKEN_GUARDIAN_DEMO=1 electron . --show",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "dist": "bash scripts/package.sh"
   },
   "devDependencies": {
     "electron": "44.10.0"

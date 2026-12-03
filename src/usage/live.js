@@ -73,7 +73,12 @@ function claudeSessionsDir({ env, home }) {
   return path.join(env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"), "sessions");
 }
 
-// Map(sessionId -> { pid, status, entrypoint, name, startedAt, cwd, tty }) for verified live sessions.
+// Map(sessionId -> { pid, status, statusSince, entrypoint, name, startedAt, cwd, tty }) for verified live
+// sessions. `statusSince` is when the session last switched between busy and idle (ms), or null.
+// Token Guardian's own assistant runs Claude Code headlessly from a folder with this name; that
+// short-lived process is not a session the user opened, so it is never listed as live.
+const ASSISTANT_DIR_NAME = "token-guardian-assistant";
+
 async function readLiveSessions({ env = process.env, home, fs = fsp, ps = runPs, isAlive = defaultIsAlive } = {}) {
   const dir = claudeSessionsDir({ env, home });
   const names = await fs.readdir(dir).catch(() => []);
@@ -88,6 +93,7 @@ async function readLiveSessions({ env = process.env, home, fs = fsp, ps = runPs,
       continue;
     }
     if (!file || !Number.isInteger(file.pid) || file.pid <= 1 || typeof file.sessionId !== "string" || !file.sessionId) continue;
+    if (typeof file.cwd === "string" && path.basename(file.cwd) === ASSISTANT_DIR_NAME) continue; // our own assistant call
     if (!isAlive(file.pid)) continue; // stale file: the process is gone
     candidates.push(file);
   }
@@ -107,6 +113,7 @@ async function readLiveSessions({ env = process.env, home, fs = fsp, ps = runPs,
     live.set(file.sessionId, {
       pid: file.pid,
       status: file.status === "busy" || file.status === "idle" ? file.status : null,
+      statusSince: Number.isFinite(file.statusUpdatedAt) ? file.statusUpdatedAt : null,
       entrypoint: typeof file.entrypoint === "string" ? file.entrypoint : null,
       name: typeof file.name === "string" && file.name.trim() ? file.name.trim() : null,
       startedAt: Number.isFinite(file.startedAt) ? file.startedAt : null,
@@ -117,4 +124,4 @@ async function readLiveSessions({ env = process.env, home, fs = fsp, ps = runPs,
   return live;
 }
 
-module.exports = { readLiveSessions, parseLstart, parsePs, claudeSessionsDir };
+module.exports = { readLiveSessions, parseLstart, parsePs, claudeSessionsDir, ASSISTANT_DIR_NAME };
