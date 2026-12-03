@@ -33,8 +33,8 @@ const COPY = {
   },
   web: {
     label: "Website sign-in (optional)",
-    hint: "Read Claude limits from claude.ai instead of the sign-in saved on this Mac. The sign-in stays in Token Guardian.",
-    names: { claude: "Claude" },
+    hint: "Read limits from claude.ai or chatgpt.com instead of the sign-in saved on this Mac. The sign-in stays in Token Guardian.",
+    names: { claude: "Claude", codex: "ChatGPT" },
     on: "signed in", off: "not used",
     signIn: "Sign in", signOut: "Sign out", paste: "Paste cookie", save: "Save", cancel: "Cancel",
     pasteLabel: (name) => `${name} session cookie value (advanced)`,
@@ -42,7 +42,7 @@ const COPY = {
     expired: "Website sign-in expired. Sign in again in the Assistant tab.",
   },
   limitsSwitch: { label: "Plan limits", hint: "Off: local logs only, no sign-ins are read." },
-  sources: { oauth: "via Claude Code sign-in", chatgpt: "via Codex sign-in", "codex-cli": "via Codex app", "claude-web": "via claude.ai sign-in", demo: "demo" },
+  sources: { oauth: "via Claude Code sign-in", chatgpt: "via Codex sign-in", "codex-cli": "via Codex app", "claude-web": "via claude.ai sign-in", "chatgpt-web": "via chatgpt.com sign-in", demo: "demo" },
   left: (pct) => `${pct}% left`,
   resetsIn: (text) => `Reset ${text}`,
   resetUnknown: "Reset time unknown",
@@ -964,7 +964,7 @@ function renderWeb() {
     return node;
   };
   const apply = (next) => { if (next) webView.state = { ...webView.state, ...next }; renderWeb(); };
-  const rows = Object.keys(W.names).filter((tool) => tool in state).map((tool) => {
+  const rows = ["claude", "codex"].map((tool) => {
     const row = el("div", "a-web-row");
     const name = el("span", "a-web-name");
     name.append(el("span", "", W.names[tool]), el("span", "a-web-state", state[tool] ? W.on : W.off));
@@ -994,7 +994,7 @@ function renderWeb() {
       input.value = "";
       webView.failed = !result?.ok;
       if (result?.ok) webView.pasting = null;
-      apply(result && { claude: result.claude });
+      apply(result && { claude: result.claude, codex: result.codex });
     }), button(W.cancel, () => { webView.pasting = null; webView.failed = false; renderWeb(); }));
     box.append(form);
     if (webView.failed) box.append(el("span", "a-setting-hint", W.pasteFailed));

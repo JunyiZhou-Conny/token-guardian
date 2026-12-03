@@ -68,8 +68,8 @@ The earlier Token Guardian prototype lives on the `archive/guardian-v1` branch; 
   welcome screen is answered `main.js` reads nothing (no logs, no sign-ins) and the window opens by
   itself. With `limits` off the providers report `off` and only local logs are read. `--welcome` shows
   the welcome screen again.
-- Website sign-in (optional): `src/webSignIn.js` opens claude.ai in its own browser profile
-  (`persist:web-claude`; chatgpt.com was tried and dropped: passkey sign-in and a pasted cookie both fail); `src/providers/web.js` reads the limits
+- Website sign-in (optional): `src/webSignIn.js` opens claude.ai / chatgpt.com in a separate browser
+  profile per site (`persist:web-claude`, `persist:web-codex`); `src/providers/web.js` reads the limits
   there. A tool that is signed in on its website is read from the website and its saved sign-in on the
   Mac is not read (`override` in `collectStatus`). The cookie stays in the profile: code may check that
   it exists, let Chromium send it, delete it, or write a value the user pasted; never read it back, log

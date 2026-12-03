@@ -1,6 +1,6 @@
 "use strict";
 
-// Optional sign-in on the tool's own website (claude.ai only, see below) as another way to read plan
+// Optional sign-in on the tool's own website (claude.ai, chatgpt.com) as another way to read plan
 // limits, for people who would rather not let the app read the tools' saved sign-ins on the Mac.
 //
 // Each site gets its own browser profile ("partition") that only this module touches. The sign-in
@@ -8,10 +8,9 @@
 // requests, and can delete it. It never reads the value back, logs it, or hands it to the window.
 // The advanced fallback (`setCookie`) writes a value the user pasted into the same profile.
 
-// chatgpt.com is not offered: its sign-in asks for a passkey, which an app window cannot use, and a
-// pasted session cookie was not accepted there (tried 2026-12-03). Codex keeps its saved sign-in.
 const SITES = Object.freeze({
   claude: Object.freeze({ partition: "persist:web-claude", origin: "https://claude.ai", loginPath: "/login", cookie: "sessionKey", title: "Sign in to Claude" }),
+  codex: Object.freeze({ partition: "persist:web-codex", origin: "https://chatgpt.com", loginPath: "/auth/login", cookie: "__Secure-next-auth.session-token", title: "Sign in to ChatGPT" }),
 });
 const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_COOKIE_LENGTH = 8192;
