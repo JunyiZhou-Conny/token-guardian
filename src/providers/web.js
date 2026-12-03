@@ -1,13 +1,12 @@
 "use strict";
 
-// Plan limits read from the tools' websites with the sign-in the user made inside Token Guardian
+// Plan limits read from claude.ai with the sign-in the user made inside Token Guardian
 // (see src/webSignIn.js). `getJson(path, headers)` returns `{ status, body }` and is injected, so
 // tests never touch the network. Nothing here stores or returns ids, tokens or emails: the
-// organization id and the short-lived access token are used for the next request and dropped.
+// organization id is used for the next request and dropped.
 
 const { STATUS, planLabel, providerResult } = require("../limits");
 const { mapClaudeUsage } = require("./claude");
-const { mapWhamUsage } = require("./codex");
 
 function failure(status) {
   if (status === 401) return { status: STATUS.expired };
@@ -58,19 +57,4 @@ function fetchClaudeWebLimits({ getJson, now = Date.now }) {
   });
 }
 
-function fetchCodexWebLimits({ getJson, now = Date.now }) {
-  return attempt("codex", "chatgpt-web", now, async () => {
-    const auth = await getJson("/api/auth/session");
-    if (auth.status !== 200) return failure(auth.status);
-    const token = auth.body?.accessToken;
-    // A signed-out browser gets an empty document here, not an error.
-    if (typeof token !== "string" || !token) return { status: STATUS.expired };
-    const usage = await getJson("/backend-api/wham/usage", { Authorization: `Bearer ${token}` });
-    if (usage.status !== 200) return failure(usage.status);
-    const windows = mapWhamUsage(usage.body, now);
-    if (!windows.length) return { status: STATUS.unavailable, detail: "no usage windows" };
-    return { status: STATUS.ok, windows, plan: planLabel(usage.body?.plan_type) };
-  });
-}
-
-module.exports = { fetchClaudeWebLimits, fetchCodexWebLimits };
+module.exports = { fetchClaudeWebLimits };

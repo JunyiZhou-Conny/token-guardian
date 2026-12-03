@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { fetchClaudeWebLimits, fetchCodexWebLimits } = require("../src/providers/web");
+const { fetchClaudeWebLimits } = require("../src/providers/web");
 const { plainUserAgent, cleanCookieValue, createWebSignIn } = require("../src/webSignIn");
 const { collectStatus } = require("../src/status");
 
@@ -62,25 +62,6 @@ test("claude.ai: failures become labeled statuses, never numbers", async () => {
   assert.deepEqual([offline.status, offline.detail], ["unavailable", "timeout"]);
 });
 
-test("chatgpt.com: session document, then usage with the short-lived token", async () => {
-  const { getJson, calls } = site({
-    "/api/auth/session": { status: 200, body: { accessToken: TOKEN, user: { email: EMAIL } } },
-    "/backend-api/wham/usage": { status: 200, body: { plan_type: "plus", rate_limit: { primary_window: { used_percent: 30, limit_window_seconds: 18000, reset_after_seconds: 600 } } } },
-  });
-  const result = await fetchCodexWebLimits({ getJson, now });
-  assert.equal(result.status, "ok");
-  assert.equal(result.source, "chatgpt-web");
-  assert.deepEqual(result.windows.map((w) => [w.label, w.usedPercent]), [["5-hour", 30]]);
-  assert.equal(calls[1].headers.Authorization, `Bearer ${TOKEN}`);
-  noSecrets(result);
-});
-
-test("chatgpt.com: a signed-out session document means expired", async () => {
-  const result = await fetchCodexWebLimits({ getJson: site({ "/api/auth/session": { status: 200, body: {} } }).getJson, now });
-  assert.equal(result.status, "expired");
-  assert.deepEqual(result.windows, []);
-});
-
 test("collectStatus: an override replaces a tool's reader, which is then not called", async () => {
   const status = await collectStatus({
     now,
@@ -103,7 +84,7 @@ test("pasted cookie values and the user agent are cleaned", () => {
 });
 
 test("web sign-in: checks the cookie by name only, denies permissions, clears on sign-out", async () => {
-  const jar = [{ name: "__Secure-next-auth.session-token.0", value: TOKEN }];
+  const jar = [];
   const record = { cleared: 0, set: [], permission: null };
   const ses = {
     cookies: { get: async () => jar, set: async (cookie) => { record.set.push(cookie); } },
@@ -115,8 +96,10 @@ test("web sign-in: checks the cookie by name only, denies permissions, clears on
   };
   let changes = 0;
   const web = createWebSignIn({ session: { fromPartition: () => ses }, BrowserWindow: class {}, onChange: () => { changes += 1; } });
-  assert.equal(await web.signedIn("codex"), true);
   assert.equal(await web.signedIn("claude"), false);
+  jar.push({ name: "sessionKey", value: TOKEN });
+  assert.equal(await web.signedIn("claude"), true);
+  assert.throws(() => web.open("codex"), /unknown tool/, "chatgpt.com is not offered");
   let allowed = null;
   record.permission(null, "media", (answer) => { allowed = answer; });
   assert.equal(allowed, false);

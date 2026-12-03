@@ -9,7 +9,7 @@ const path = require("node:path");
 const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, session, clipboard } = require("electron");
 const { collectStatus } = require("./status");
 const { createWebSignIn } = require("./webSignIn");
-const { fetchClaudeWebLimits, fetchCodexWebLimits } = require("./providers/web");
+const { fetchClaudeWebLimits } = require("./providers/web");
 const { demoStatus, demoSessions } = require("./demo");
 const { createRefresher } = require("./refresher");
 const { createLocalCollector, createUsageTracker, nextLocalMidnight } = require("./usage/today");
@@ -67,7 +67,7 @@ async function loadStatus() {
 
 // Website sign-ins (optional). A tool that is signed in on its website is read from there, and the
 // sign-in that tool saved on this Mac is then not read at all.
-const WEB_TOOLS = { claude: fetchClaudeWebLimits, codex: fetchCodexWebLimits };
+const WEB_TOOLS = { claude: fetchClaudeWebLimits };
 let web = null;
 async function webState() {
   const state = {};

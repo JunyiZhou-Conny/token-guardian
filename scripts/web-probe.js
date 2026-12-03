@@ -1,9 +1,9 @@
 "use strict";
 
-// Development aid: sign in on claude.ai and chatgpt.com in the app's own web profiles and print
-// the SHAPE of the usage responses (key names, numbers, dates; every other string is hidden).
+// Development aid: sign in on claude.ai in the app's own web profile and print
+// the SHAPE of the usage response (key names, numbers, dates; every other string is hidden).
 //
-//   npx electron scripts/web-probe.js [claude|codex]
+//   npx electron scripts/web-probe.js
 //
 // Uses the same profile folder as the app, so the sign-in carries over. Quit the app first.
 
@@ -12,7 +12,6 @@ const { app, session, BrowserWindow } = require("electron");
 const { createWebSignIn, SITES } = require("../src/webSignIn");
 
 app.setPath("userData", path.join(app.getPath("appData"), "Token Guardian"));
-const only = process.argv.slice(2).find((arg) => arg === "claude" || arg === "codex");
 
 function shape(value, depth = 0) {
   if (value === null || typeof value === "number" || typeof value === "boolean") return value;
@@ -58,22 +57,10 @@ async function probeClaude(web) {
   show("claude usage shape", shape(usage.body));
 }
 
-async function probeCodex(web) {
-  const auth = await web.getJson("codex", "/api/auth/session");
-  show("codex session status", auth.status);
-  show("codex session keys", auth.body && typeof auth.body === "object" ? Object.keys(auth.body).sort() : null);
-  const token = auth.body?.accessToken;
-  if (typeof token !== "string") return show("codex", "no access token in the session document");
-  const usage = await web.getJson("codex", "/backend-api/wham/usage", { Authorization: `Bearer ${token}` });
-  show("codex usage status", usage.status);
-  show("codex usage shape", shape(usage.body));
-}
-
 app.whenReady().then(async () => {
   const web = createWebSignIn({ session, BrowserWindow });
   app.on("window-all-closed", () => {});
-  for (const [tool, probe] of [["claude", probeClaude], ["codex", probeCodex]]) {
-    if (only && only !== tool) continue;
+  for (const [tool, probe] of [["claude", probeClaude]]) {
     try {
       if (await waitForSignIn(web, tool)) await probe(web);
       else show(tool, "not signed in");
