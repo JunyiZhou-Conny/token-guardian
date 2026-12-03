@@ -13,13 +13,18 @@
 // ("priority" is Codex fast mode).
 //
 // Sessions imported from other tools (e.g. Cursor transcripts) carry synthetic totals and are
-// skipped. Only numbers, model names, tiers and timestamps leave this module.
+// skipped. Each event carries its thread id. Per thread the reader also keeps what the Sessions
+// view needs: the parent thread of a subagent (`session_meta.source.subagent.thread_spawn`), the
+// working folder, the originating app, compactions (`compacted` lines in a top-level thread), the
+// latest context size (`token_count.info.last_token_usage` and `model_context_window`) and when its
+// rollout last changed; plus thread names from `session_index.jsonl`. Message text never leaves this
+// module; names, folders and thread ids go only to `sessions.js`.
 
 const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { readLines, parseJson, listChangedFiles, planRead } = require("./lines");
 
-const NEEDLES = ["token_usage_record", "token_count", "turn_context", "session_meta", "thread_settings_applied"].map((text) => Buffer.from(`"${text}"`));
+const NEEDLES = ["token_usage_record", "token_count", "turn_context", "session_meta", "thread_settings_applied", "compacted"].map((text) => Buffer.from(`"${text}"`));
 const ROLLOUT = /^rollout-.*\.jsonl(?:\.zst)?$/;
 
 const count = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
@@ -42,7 +47,7 @@ function subtractUsage(a, b) {
   return out;
 }
 
-function codexEvent({ ts, model, tier, usage }) {
+function codexEvent({ ts, model, tier, usage, thread = null }) {
   return {
     provider: "codex",
     ts,
@@ -53,11 +58,39 @@ function codexEvent({ ts, model, tier, usage }) {
     cacheWrite: usage.cacheWrite,
     output: usage.output,
     reasoning: usage.reasoning,
+    session: typeof thread === "string" && !thread.includes("/") ? thread : null, // never a file path
   };
 }
 
 function codexHomeDir({ env, home }) {
   return env.CODEX_HOME || path.join(home, ".codex");
+}
+
+function parentOf(payload) {
+  const spawn = payload.source?.subagent?.thread_spawn;
+  if (typeof spawn?.parent_thread_id === "string") return spawn.parent_thread_id;
+  return typeof payload.parent_thread_id === "string" ? payload.parent_thread_id : null;
+}
+
+// Latest thread name per thread id from session_index.jsonl (later lines win).
+async function readThreadNames(codexHome, fs) {
+  const text = await fs.readFile(path.join(codexHome, "session_index.jsonl"), "utf8").catch(() => null);
+  const names = new Map();
+  if (!text) return names;
+  for (const raw of text.split("\n")) {
+    if (!raw.trim()) continue;
+    try {
+      const entry = JSON.parse(raw);
+      if (typeof entry?.id === "string" && typeof entry.thread_name === "string" && entry.thread_name.trim()) {
+        const at = Date.parse(entry.updated_at);
+        const seen = names.get(entry.id);
+        if (!seen || !Number.isFinite(seen.at) || !(at < seen.at)) names.set(entry.id, { name: entry.thread_name.trim(), at });
+      }
+    } catch {
+      // skip a damaged line
+    }
+  }
+  return new Map([...names].map(([id, value]) => [id, value.name]));
 }
 
 async function readImportedThreads(codexHome, fs) {
@@ -84,6 +117,12 @@ function createCodexLogReader({ env = process.env, home, fs = fsp } = {}) {
   const threadsWithRecords = new Set();
   const threadsWithTurns = new Set();
   const totals = new Map(); // thread -> Map("ts|total" -> observation), fallback source only
+  const threads = new Map(); // thread -> details for the Sessions view
+
+  function threadOf(id) {
+    if (!threads.has(id)) threads.set(id, { parent: null, cwd: null, originator: null, startedAt: null, compactions: new Set(), context: null, window: null, files: new Map() });
+    return threads.get(id);
+  }
 
   function handleLine(context, buffer) {
     if (!NEEDLES.some((needle) => buffer.includes(needle))) return;
@@ -94,7 +133,22 @@ function createCodexLogReader({ env = process.env, home, fs = fsp } = {}) {
 
     if (line.type === "session_meta") {
       // Subagent rollouts repeat the parent's meta on a later line; the first one is this thread.
-      if (!context.thread && typeof payload.id === "string") context.thread = payload.id;
+      if (!context.thread && typeof payload.id === "string") {
+        context.thread = payload.id;
+        const info = threadOf(payload.id);
+        info.files.set(context.path, context.mtimeMs);
+        info.parent = parentOf(payload);
+        if (typeof payload.cwd === "string" && payload.cwd) info.cwd = payload.cwd;
+        if (typeof payload.originator === "string") info.originator = payload.originator;
+        const started = Date.parse(payload.timestamp);
+        info.startedAt = Number.isFinite(started) ? started : Number.isFinite(ts) ? ts : null;
+      }
+      return;
+    }
+    if (line.type === "compacted") {
+      // A subagent's rollout starts with its parent's compacted history; only count a top-level
+      // thread's own compactions.
+      if (context.thread && !threadOf(context.thread).parent) threadOf(context.thread).compactions.add(String(line.timestamp));
       return;
     }
     if (line.type === "turn_context") {
@@ -130,12 +184,22 @@ function createCodexLogReader({ env = process.env, home, fs = fsp } = {}) {
       return;
     }
     if (line.type === "event_msg" && payload.type === "token_count") {
+      if (context.thread && Number.isFinite(ts)) noteContext(threadOf(context.thread), ts, payload.info);
       const total = readUsage(payload.info?.total_token_usage);
       if (!total || !Number.isFinite(ts)) return;
       const thread = context.thread || context.path;
       if (!totals.has(thread)) totals.set(thread, new Map());
       totals.get(thread).set(`${ts}|${total.total}`, { ts, total, model: context.model, tier: context.tier, context });
     }
+  }
+
+  // The prompt size of the latest response and the model's window, both from the log itself.
+  function noteContext(info, ts, raw) {
+    const window = Number.isFinite(raw?.model_context_window) && raw.model_context_window > 0 ? raw.model_context_window : null;
+    if (window) info.window = window;
+    const last = readUsage(raw?.last_token_usage);
+    if (!last || (info.context && info.context.ts > ts)) return;
+    info.context = { ts, tokens: last.total || last.input + last.output, window: window || info.window };
   }
 
   // Fallback for threads without token_usage_record: increases of the cumulative total.
@@ -149,7 +213,7 @@ function createCodexLogReader({ env = process.env, home, fs = fsp } = {}) {
         if (previous && observation.total.total <= previous.total.total) continue; // repeated total
         if (observation.ts >= sinceMs) {
           const delta = subtractUsage(observation.total, previous?.total);
-          if (delta.total > 0) out.push(codexEvent({ ts: observation.ts, model: observation.model, tier: observation.tier || observation.context.firstTier, usage: delta }));
+          if (delta.total > 0) out.push(codexEvent({ ts: observation.ts, model: observation.model, tier: observation.tier || observation.context.firstTier, usage: delta, thread }));
         }
         previous = observation;
       }
@@ -162,7 +226,7 @@ function createCodexLogReader({ env = process.env, home, fs = fsp } = {}) {
     for (const dir of dirs) {
       if (await fs.stat(dir).then((info) => info.isDirectory(), () => false)) present.push(dir);
     }
-    if (!present.length) return { found: false, events: [] };
+    if (!present.length) return { found: false, events: [], all: [], threads: new Map(), names: new Map() };
 
     const live = new Set();
     for (const dir of present) {
@@ -174,8 +238,10 @@ function createCodexLogReader({ env = process.env, home, fs = fsp } = {}) {
         const plan = planRead(file, previous, compressed);
         if (!plan) continue;
         const context = plan.fresh
-          ? { path: file.path, thread: null, model: null, tier: null, firstTier: null }
+          ? { path: file.path, thread: null, model: null, tier: null, firstTier: null, mtimeMs: file.mtimeMs }
           : previous.context;
+        context.mtimeMs = file.mtimeMs;
+        if (context.thread) threadOf(context.thread).files.set(file.path, file.mtimeMs);
         try {
           const { offset } = await readLines(file.path, { start: plan.start, compressed, fs, onLine: (buffer) => handleLine(context, buffer) });
           files.set(file.path, { size: file.size, mtimeMs: file.mtimeMs, ino: file.ino, offset, context });
@@ -185,19 +251,21 @@ function createCodexLogReader({ env = process.env, home, fs = fsp } = {}) {
       }
     }
     for (const known of files.keys()) if (!live.has(known)) files.delete(known);
+    for (const info of threads.values()) for (const known of info.files.keys()) if (!live.has(known)) info.files.delete(known);
 
     const imported = await readImportedThreads(codexHome, fs);
     // Imported transcripts have no turn context and only a synthetic total with an empty breakdown.
     const isImported = (thread) => imported.has(thread) || (!threadsWithTurns.has(thread) && [...(totals.get(thread)?.values() || [])]
       .every((o) => o.total.input === 0 && o.total.output === 0));
 
-    const events = [];
+    const all = [];
     for (const record of records.values()) {
-      if (record.ts < sinceMs || (record.thread && imported.has(record.thread))) continue;
-      events.push(codexEvent({ ...record, tier: record.tier || record.context.firstTier }));
+      if (record.thread && imported.has(record.thread)) continue;
+      all.push(codexEvent({ ...record, tier: record.tier || record.context.firstTier }));
     }
-    events.push(...fallbackEvents(sinceMs, isImported));
-    return { found: true, events };
+    all.push(...fallbackEvents(-Infinity, isImported));
+    const visibleThreads = new Map([...threads].filter(([id]) => !imported.has(id) && (threadsWithTurns.has(id) || threadsWithRecords.has(id))));
+    return { found: true, events: all.filter((event) => event.ts >= sinceMs), all, threads: visibleThreads, names: await readThreadNames(codexHome, fs) };
   }
 
   return { scan };

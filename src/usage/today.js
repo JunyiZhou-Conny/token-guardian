@@ -1,15 +1,23 @@
 "use strict";
 
-// Today's tokens and API-equivalent cost, from the local Claude Code and Codex logs.
+// Today's tokens and API-equivalent cost, and the Sessions view, from the local Claude Code and
+// Codex logs.
 //
-// "Today" is the local calendar day. Claude counts only requests billed to the Claude plan
-// (requests routed through Bedrock or Vertex are not part of the subscription and are left out).
+// One scan feeds both: the readers keep per-request events for log files changed in the last
+// HISTORY_DAYS calendar days, "Today" is the events since local midnight, and the Sessions view
+// groups all of them by session. "Today" is the local calendar day. Claude counts only requests
+// billed to the Claude plan (requests routed through Bedrock or Vertex are not part of the
+// subscription and are left out).
 
 const fsp = require("node:fs/promises");
 const os = require("node:os");
 const { createClaudeLogReader } = require("./claudeLogs");
 const { createCodexLogReader } = require("./codexLogs");
 const { PRICES_AS_OF, eventCost, eventTokens } = require("./prices");
+const { buildSessions } = require("./sessions");
+const { readLiveSessions } = require("./live");
+
+const HISTORY_DAYS = 7;
 
 // Local midnight via the calendar, so DST days (23 or 25 hours) are handled.
 function localMidnight(ms) {
@@ -20,6 +28,12 @@ function localMidnight(ms) {
 function nextLocalMidnight(ms) {
   const date = new Date(ms);
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+}
+
+// Start of the history window: local midnight HISTORY_DAYS - 1 days before today.
+function historyStart(ms, days = HISTORY_DAYS) {
+  const date = new Date(ms);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - (days - 1)).getTime();
 }
 
 function emptyTotals() {
@@ -78,35 +92,63 @@ function summarize({ claude, codex, sinceMs }) {
   };
 }
 
-// Keeps both readers (and their incremental state) for the current day; a new day starts fresh.
-function createUsageCollector({ env = process.env, home = os.homedir(), fs = fsp, now = Date.now, includeAllRoutes = false } = {}) {
+// Keeps both readers (and their incremental state) for the current day; a new day starts fresh,
+// which also moves the history window. Returns { usage, sessions }; with `sessions: false` only
+// `usage` (no live-process lookup).
+function createLocalCollector({
+  env = process.env,
+  home = os.homedir(),
+  fs = fsp,
+  now = Date.now,
+  includeAllRoutes = false,
+  sessions = true,
+  historyDays = HISTORY_DAYS,
+  readLive = () => readLiveSessions({ env, home, fs }),
+} = {}) {
   let day = null;
+  let since = null;
   let readers = null;
 
   async function readProvider(reader) {
     try {
-      const { found, events } = await reader.scan(day);
-      return found ? { status: "ok", events } : { status: "noLogs" };
+      const result = await reader.scan(since);
+      return result.found ? { status: "ok", ...result } : { status: "noLogs" };
     } catch {
       return { status: "unavailable" };
     }
   }
 
+  const planRoute = (event) => includeAllRoutes || event.provider !== "claude" || event.route === "anthropic";
+  const todayOf = (result) => (result.status === "ok"
+    ? { status: "ok", events: result.events.filter((event) => event.ts >= day && planRoute(event)) }
+    : { status: result.status });
+
   return async function collect() {
-    const today = localMidnight(now());
+    const at = now();
+    const today = localMidnight(at);
     if (today !== day) {
       day = today;
+      since = historyStart(at, historyDays);
       readers = { claude: createClaudeLogReader({ env, home, fs }), codex: createCodexLogReader({ env, home, fs }) };
     }
     const [claude, codex] = await Promise.all([readProvider(readers.claude), readProvider(readers.codex)]);
-    if (claude.status === "ok" && !includeAllRoutes) claude.events = claude.events.filter((event) => event.route === "anthropic");
-    return summarize({ claude, codex, sinceMs: day });
+    const usage = summarize({ claude: todayOf(claude), codex: todayOf(codex), sinceMs: day });
+    if (!sessions) return { usage };
+    const live = await Promise.resolve().then(readLive).catch(() => new Map());
+    return { usage, sessions: buildSessions({ claude, codex, live, now: at, windowStart: since, includeAllRoutes }) };
   };
+}
+
+// Today's totals only (scripts and tests).
+function createUsageCollector(options = {}) {
+  const collect = createLocalCollector({ ...options, sessions: false });
+  return async () => (await collect()).usage;
 }
 
 // Wraps a collector so callers never wait longer than `timeoutMs`. A scan that finishes late
 // reports through `onLate` so the window can update without asking the limit endpoints again.
-function createUsageTracker({ collect, timeoutMs = 3000, onLate = () => {}, setTimer = setTimeout, clearTimer = clearTimeout }) {
+// `placeholder(status)` shapes the "loading"/"unavailable" answers.
+function createUsageTracker({ collect, timeoutMs = 3000, onLate = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, placeholder = (status) => ({ status }) }) {
   let latest = null;
   let inFlight = null;
   const TIMED_OUT = Symbol("timeout");
@@ -114,7 +156,7 @@ function createUsageTracker({ collect, timeoutMs = 3000, onLate = () => {}, setT
   function start() {
     const run = Promise.resolve()
       .then(collect)
-      .catch(() => ({ status: "unavailable" }))
+      .catch(() => placeholder("unavailable"))
       .then((usage) => {
         latest = usage;
         return usage;
@@ -137,10 +179,10 @@ function createUsageTracker({ collect, timeoutMs = 3000, onLate = () => {}, setT
       run.late = true;
       run.then((usage) => onLate(usage));
     }
-    return latest || { status: "loading" };
+    return latest || placeholder("loading");
   }
 
   return { get, get latest() { return latest; } };
 }
 
-module.exports = { createUsageCollector, createUsageTracker, summarize, localMidnight, nextLocalMidnight };
+module.exports = { createLocalCollector, createUsageCollector, createUsageTracker, summarize, localMidnight, nextLocalMidnight, historyStart, HISTORY_DAYS };

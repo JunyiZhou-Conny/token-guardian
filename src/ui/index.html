@@ -15,11 +15,28 @@
         <button id="quit" type="button"></button>
       </div>
     </header>
+    <div id="tabs" class="tabs" role="tablist">
+      <button id="tab-limits" class="tab" type="button" role="tab" aria-selected="true" aria-controls="view-limits"></button>
+      <button id="tab-sessions" class="tab" type="button" role="tab" aria-selected="false" aria-controls="view-sessions" tabindex="-1"></button>
+    </div>
     <p id="demo" class="demo" hidden></p>
-    <section id="today" class="today" aria-live="polite" hidden></section>
-    <section id="cards" aria-live="polite"></section>
-    <footer id="updated" class="updated"></footer>
+    <section id="view-limits" role="tabpanel" aria-labelledby="tab-limits">
+      <section id="today" class="today" aria-live="polite" hidden></section>
+      <section id="cards" aria-live="polite"></section>
+      <footer id="updated" class="updated"></footer>
+    </section>
+    <section id="view-sessions" role="tabpanel" aria-labelledby="tab-sessions" hidden>
+      <div class="s-tools">
+        <div id="chips" class="chips" role="group"></div>
+        <input id="search" class="search" type="search" autocomplete="off" spellcheck="false">
+      </div>
+      <p id="s-note" class="note" aria-live="polite" hidden></p>
+      <p id="s-announce" class="sr-only" role="status"></p>
+      <ul id="s-list" class="s-list"></ul>
+      <footer id="s-foot" class="updated"></footer>
+    </section>
   </main>
+  <script src="sessionsModel.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

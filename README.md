@@ -11,10 +11,12 @@ how many tokens you used today with what they would have cost at API prices:
 | Claude Code | 5-hour window, weekly windows (including model-scoped ones such as "Weekly (Fable)"), monthly extra usage when turned on | Built; checked against the live endpoint |
 | Codex (ChatGPT plan) | 5-hour window, weekly window | Built; checked against the live endpoint |
 | Tokens and API-equivalent cost | Today, per tool and model, from local logs | Built; totals match [ccusage](https://ccusage.com) |
+| Sessions | Last 7 days of Claude Code and Codex sessions: live status, cost, context fullness, cache countdown | Built; needs the real-Mac checks below |
 
 ![Token Guardian showing demo data](docs/screenshot-demo.png)
+![The Sessions tab with demo data](docs/screenshot-sessions-demo.png)
 
-*The screenshot uses labeled demo data, not real usage.*
+*The screenshots use labeled demo data, not real usage.*
 
 ## Run it
 
@@ -73,9 +75,53 @@ for the same requests (cache reads and writes, fast mode, and long-prompt rates 
 dated price table in `src/usage/prices.js`. You don't pay this on a subscription; it shows what your
 usage is worth. A model missing from the table is shown as "tokens not priced", never guessed.
 
-Only files changed today are read, and later refreshes read just the new lines, so a refresh is fast
-even with hundreds of megabytes of logs. To see the numbers behind the window:
+Only files changed in the last 7 days are read (once, for both "Today" and the Sessions tab), and later
+refreshes read just the new lines, so a refresh is fast even with hundreds of megabytes of logs. While
+the window is open or a session is live, the local logs are rescanned every 30 seconds; the usage
+services are still asked at most every 5 minutes. To see the numbers behind the window:
 `node scripts/usage-check.js` (add `--all-routes` to include Bedrock/Vertex requests).
+
+### Sessions
+
+The **Sessions** tab lists your Claude Code and Codex sessions from the last 7 days, from the same scan
+as "Today" (session totals cover each session's whole history in those log files). Each row shows:
+
+- a live dot (green: working, grey: idle), the session's title (or its project folder), and its cost;
+- the tool, model, project folder name and when it was last active;
+- a thin context bar: how full the model's context window was on the session's last main-thread
+  request, plus the cost per hour over the last 10 minutes (live sessions only) and an estimated
+  prompt-cache countdown (Claude only: last request + 1 hour or 5 minutes, depending on the cache it wrote).
+
+Live sessions come first. Filter with **All / Live / Claude / Codex** or search by title, project,
+model, tool or the first characters of the session id; search runs only on your Mac. Click a row for
+details (start time, replies, tokens by type, subagents, compactions, models) and buttons:
+
+- **Copy resume command**: `cd '<folder>' && claude --resume <id>` or `codex resume <id>`.
+- **Go to session** (live Claude Code sessions): brings the Terminal or iTerm2 tab forward, or the app
+  that runs the session (for example VS Code or Cursor).
+- **Copy /compact** and **Copy hand-off prompt**, to paste into the session yourself.
+
+Token Guardian never types into a session; it only copies text and brings windows forward.
+
+What it reads for this tab, besides the token counts above:
+
+- **Claude Code:** `~/.claude/sessions/<pid>.json` (one small file per running session: id, folder,
+  busy/idle, name), checked against the running process (`ps`) so a stale file or a reused process id
+  never shows as live; and the title (`custom-title`, `agent-name`, `ai-title`), working folder and
+  compaction lines of each session log. Subagent logs count toward their session.
+- **Codex:** each rollout's `session_meta` (folder, originating app, parent thread for subagents), the
+  context window and last prompt size it records, `compacted` lines, and thread names from
+  `~/.codex/session_index.jsonl`. Codex has no per-process file, so "live" means its log changed in the
+  last 2 minutes (working) or 30 minutes (recent), and it has no "Go to session" or cache countdown.
+- Context windows for Claude models come from a dated table in `src/usage/models.js`; an unknown model
+  shows "context unknown".
+
+**macOS permission:** the first "Go to session" for a Terminal or iTerm2 session asks for Automation
+permission ("Token Guardian wants to control Terminal"). If you decline, the button still brings the
+app forward but can't pick the tab. If the prompt is left unanswered for two minutes, the button says
+it is still waiting for permission instead. *(This still needs a real-Mac check.)* To compare the
+numbers with ccusage: `node scripts/sessions-check.js` or `--json` (both redacted: sessions are
+numbered, with no titles, folders or ids).
 
 ## Privacy
 
@@ -84,8 +130,10 @@ even with hundreds of megabytes of logs. To see the numbers behind the window:
 - Your tokens go only to each tool's own service (Anthropic, OpenAI). There is no server, telemetry, or
   analytics. Token Guardian keeps no usage history or credentials of its own; like any Electron app it
   has a standard folder in `~/Library/Application Support/Token Guardian` for browser settings and caches.
-- The window gets only percentages, reset times, plan names, token counts and model names, never
-  sign-in tokens, account IDs, conversation text, or folder names.
+- The window gets percentages, reset times, plan names, token counts and model names, and for the
+  Sessions tab each session's title, project folder name and id. It never gets sign-in tokens, account
+  IDs, conversation text, or full folder paths; the full folder appears only in a resume command you
+  choose to copy. Titles, folders and ids are never logged or sent anywhere.
 
 ## Develop
 
@@ -101,14 +149,16 @@ be checked on a Mac with real accounts.
 | --- | --- |
 | `src/main.js` | Menu-bar icon and window |
 | `src/refresher.js` | When to refresh: every 5 minutes, after resets, manual at most once a minute |
-| `src/preload.js` | The page's only bridge: read status, refresh, quit |
+| `src/preload.js` | The page's only bridge: read status and sessions, refresh, copy, go to session, quit |
+| `src/sessionActions.js` | Resume command, clipboard texts and "Go to session" (main process only) |
 | `src/ui/` | The usage window (plain HTML, CSS, JS) |
 | `src/providers/claude.js`, `codex.js` | Read a sign-in, call one usage endpoint, map the answer |
 | `src/limits.js` | The shared card shape and small helpers |
 | `src/status.js` | Collects every provider; one failure never hides the others |
-| `src/usage/` | Today's tokens and cost from local logs, and the dated price table |
+| `src/usage/` | Today's tokens and cost and the Sessions view from local logs; dated price and context-window tables; live-session lookup |
 | `scripts/usage-check.js` | Prints today's totals per tool and model, for cross-checking |
-| `scripts/capture.js` | Renders the window off-screen to a PNG (`npx electron scripts/capture.js --demo --out x.png`) |
+| `scripts/sessions-check.js` | Prints per-session numbers (always redacted), for cross-checking |
+| `scripts/capture.js` | Renders the window off-screen to a PNG (`--demo`, `--tab sessions`, `--redact` for shareable real-data shots) |
 | `test/` | `node:test` suites and synthetic fixtures |
 
 ## Roadmap
@@ -117,7 +167,7 @@ be checked on a Mac with real accounts.
 2. ~~Codex limits~~
 3. ~~Cursor limits~~ (dropped: not pursuing Cursor)
 4. ~~Clearer limits; tokens used today and API-equivalent cost~~
-5. Searchable Sessions view
+5. Searchable Sessions view (built; real-Mac checks pending)
 6. Gentle alerts when a session gets expensive
 7. Website sign-in fallback
 8. Double-click launcher, real-Mac checklist, polish

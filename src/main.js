@@ -1,16 +1,22 @@
 "use strict";
 
-// Menu-bar host: a tray icon that opens a small window with one card per provider.
-// The renderer has no Node access; it can only ask this process for the latest status.
+// Menu-bar host: a tray icon that opens a small window with one card per provider and a Sessions tab.
+// The renderer has no Node access; it can only ask this process for the latest status and sessions,
+// and ask it to copy a session's resume command or bring the session's window forward.
 
 const path = require("node:path");
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, session } = require("electron");
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, session, clipboard } = require("electron");
 const { collectStatus } = require("./status");
-const { demoStatus } = require("./demo");
+const { demoStatus, demoSessions } = require("./demo");
 const { createRefresher } = require("./refresher");
-const { createUsageCollector, createUsageTracker, nextLocalMidnight } = require("./usage/today");
+const { createLocalCollector, createUsageTracker, nextLocalMidnight } = require("./usage/today");
+const { publicSessions } = require("./usage/sessions");
+const { clipboardText, focusSession } = require("./sessionActions");
 
-const WINDOW_SIZE = { width: 360, height: 620 };
+const WINDOW_SIZE = { width: 360, height: 660 };
+// Local logs have no rate limit: rescan them often while someone is looking or a session is live.
+// The limit endpoints keep the refresher's 5-minute cadence.
+const LOCAL_RESCAN_MS = 30_000;
 const DEMO = process.env.TOKEN_GUARDIAN_DEMO === "1";
 const SHOW_ON_START = process.argv.includes("--show");
 // A tray click first blurs (and hides) the open window; don't let that same click reopen it.
@@ -21,18 +27,21 @@ let win = null;
 let quitting = false;
 let lastBlurHideAt = 0;
 
-// Reads today's tokens from the local logs; a slow first scan never holds back the limit cards.
-const usage = createUsageTracker({
-  collect: createUsageCollector(),
-  onLate: (latestUsage) => showUsage(latestUsage),
+// Reads today's tokens and the sessions from the local logs in one scan; a slow first scan never
+// holds back the limit cards.
+const local = createUsageTracker({
+  collect: createLocalCollector(),
+  placeholder: (status) => ({ usage: { status }, sessions: { status, list: [] } }),
+  onLate: (result) => showLocal(result),
 });
+const getUsage = () => local.get().then((result) => result.usage);
 
 // Whatever usage the status was built with, prefer the newest finished scan: a scan that outlived
 // its deadline may have finished while the limit endpoints were still answering.
 async function loadStatus() {
   if (DEMO) return demoStatus();
-  const status = await collectStatus({ getUsage: usage.get });
-  return usage.latest ? { ...status, usage: usage.latest } : status;
+  const status = await collectStatus({ getUsage });
+  return local.latest ? { ...status, usage: local.latest.usage } : status;
 }
 
 const refresher = createRefresher({
@@ -40,9 +49,31 @@ const refresher = createRefresher({
   onUpdate: (status) => updateTray(status),
 });
 
-function showUsage(latestUsage) {
-  if (!refresher.amend({ usage: latestUsage })) return; // the first load will pick it up
+// A finished local scan updates today's line on the cards and the Sessions tab.
+function showLocal(result) {
+  if (!result?.usage || result.usage.status === "loading") return;
+  if (win?.isVisible()) win.webContents.send("sessions:updated");
+  if (!refresher.amend({ usage: result.usage })) return; // the first load will pick it up
   if (win?.isVisible()) win.webContents.send("status:shown");
+}
+
+async function rescanLocal() {
+  const result = await local.get();
+  if (result.usage.status !== "loading") showLocal(result);
+  return result;
+}
+
+const anyLive = () => Boolean(local.latest?.sessions?.list?.some((item) => item.live));
+
+// Every 30 s while the window is open or a session is live; otherwise the 5-minute status refresh
+// rescans the logs on its own.
+let localTimer = null;
+function scheduleLocal() {
+  if (DEMO) return;
+  localTimer = setTimeout(async () => {
+    if (win?.isVisible() || anyLive()) await rescanLocal().catch(() => {});
+    scheduleLocal();
+  }, LOCAL_RESCAN_MS);
 }
 
 // Roll "today" over just after local midnight by rescanning the logs only; the limit endpoints
@@ -51,9 +82,37 @@ let midnightTimer = null;
 function scheduleMidnight() {
   if (DEMO) return;
   midnightTimer = setTimeout(async () => {
-    showUsage(await usage.get());
+    await rescanLocal().catch(() => {});
     scheduleMidnight();
   }, nextLocalMidnight(Date.now()) - Date.now() + 5_000);
+}
+
+// Sessions as the window may see them: no folder paths, pids or ttys. `force` (the Refresh button)
+// rescans the logs first; a scan slower than the tracker's deadline answers with the last scan and
+// reports through showLocal when it finishes.
+async function getSessions({ force = false } = {}) {
+  if (DEMO) return publicSessions(demoSessions());
+  const result = force ? await rescanLocal() : local.latest || await local.get();
+  return publicSessions(result.sessions);
+}
+
+function findSession(id) {
+  const list = DEMO ? demoSessions().list : local.latest?.sessions?.list;
+  return typeof id === "string" ? list?.find((item) => item.id === id) || null : null;
+}
+
+function copyForSession(request) {
+  const kind = request?.kind;
+  const target = kind === "resume" ? findSession(request?.sessionId) : null;
+  const text = clipboardText(target, kind, request?.text);
+  if (text === null) return { ok: false, code: kind === "resume" ? "notFound" : "invalid" };
+  clipboard.writeText(text);
+  return { ok: true, code: "copied" };
+}
+
+async function focusForSession(request) {
+  if (DEMO) return { ok: false, code: "demo" };
+  return focusSession(findSession(request?.sessionId));
 }
 
 // Menu-bar text: the most-used plan limit across providers, e.g. "61%". Spend (extra usage) is not a limit.
@@ -133,6 +192,7 @@ function toggleWindow() {
   win.show();
   win.focus();
   win.webContents.send("status:shown");
+  if (!DEMO) rescanLocal().catch(() => {});
 }
 
 function createTray() {
@@ -160,16 +220,21 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true;
     refresher.stop();
     clearTimeout(midnightTimer);
+    clearTimeout(localTimer);
   });
   app.whenReady().then(() => {
     if (process.platform === "darwin") app.dock?.hide();
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     ipcMain.handle("status:get", (_event, options) => refresher.refresh({ force: Boolean(options?.force) }));
     ipcMain.handle("app:quit", () => app.quit());
+    ipcMain.handle("sessions:get", (_event, options) => getSessions({ force: Boolean(options?.force) }));
+    ipcMain.handle("sessions:copy", (_event, request) => copyForSession(request));
+    ipcMain.handle("sessions:focus", (_event, request) => focusForSession(request));
     createWindow();
     createTray();
     refresher.refresh(); // also schedules every later automatic refresh
     scheduleMidnight();
+    scheduleLocal();
     if (SHOW_ON_START) win.once("ready-to-show", () => toggleWindow());
   });
   // Keep running in the menu bar when the window is closed.
