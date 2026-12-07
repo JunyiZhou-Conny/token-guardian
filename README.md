@@ -1,7 +1,8 @@
 # Token Guardian
 
 **Final project submission.** A small macOS menu-bar app for people who use Claude Code and Codex on a
-subscription.
+subscription. **[Download for Mac](https://github.com/JunyiZhou-Conny/token-guardian/releases/latest)**
+(Apple Silicon, unsigned: see [Setup and running](#setup-and-running)).
 
 ## Summary
 
@@ -57,10 +58,25 @@ Three decisions shaped the project:
 
 ## Setup and running
 
+**Install the app (easiest, no Node needed)**
+
+1. Download `Token-Guardian-<version>-arm64.dmg` from the
+   [latest release](https://github.com/JunyiZhou-Conny/token-guardian/releases/latest) (Apple Silicon Macs).
+2. Open the `.dmg` and drag Token Guardian to Applications.
+3. Open Token Guardian. The app is not signed with an Apple Developer ID, so macOS blocks the first
+   launch: open System Settings > Privacy & Security, scroll down to the message about Token Guardian
+   and click "Open Anyway". This is needed once.
+4. A gauge icon appears in the menu bar and a welcome screen says what the app reads. Nothing is read
+   before you press "Get started".
+
+To see real numbers you need to be signed in to the tools you use (run `claude` once; open Codex and
+sign in with ChatGPT).
+
 **Requirements**
 
 - macOS (built and tested on Apple Silicon).
-- [Node.js 22.15 or newer](https://nodejs.org/) and npm.
+- [Node.js 22.15 or newer](https://nodejs.org/) and npm, only to run from source, run the tests or
+  build the app. The downloaded app needs neither.
 - No API key. To see real numbers you need to be signed in to the tools you use: run `claude` once,
   and open Codex and sign in with ChatGPT. Without any sign-in, use the demo mode below.
 
