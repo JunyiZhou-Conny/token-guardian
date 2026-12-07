@@ -10,7 +10,7 @@ const STATUS = Object.freeze({
   expired: "expired", // sign-in exists but the provider rejected it
   throttled: "throttled", // the usage endpoint asked us to slow down
   unavailable: "unavailable", // network error or unexpected response
-  notBuilt: "notBuilt", // provider not implemented yet
+  off: "off", // the user chose not to read plan limits
 });
 
 function clampPercent(value) {

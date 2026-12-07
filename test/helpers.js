@@ -39,3 +39,16 @@ function fakeFiles(files) {
 }
 
 module.exports = { FIXTURES, NOW, fixture, fakeJwt, fakeFetch, fakeFiles, now: () => NOW };
+
+// Real temporary directories for the log-reader tests (never the real home); removed on exit.
+const tempDirs = [];
+process.on("exit", () => {
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+async function tempDir(prefix) {
+  const dir = await fs.promises.mkdtemp(path.join(require("node:os").tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+module.exports.tempDir = tempDir;

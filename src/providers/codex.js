@@ -8,7 +8,7 @@
 // JSON-RPC (`account/rateLimits/read`); the CLI manages its own sign-in. We never start the CLI to
 // work around a rejected sign-in, and auth.json is never rewritten. Neither interface is a
 // documented public API.
-// Approach adapted from Javis603/token-guardian (MIT), commits b01f2f33 and cc79febc.
+// Approach adapted from Javis603/token-monitor (MIT), commits b01f2f33 and cc79febc.
 
 const fs = require("node:fs/promises");
 const { existsSync } = require("node:fs");
@@ -114,10 +114,16 @@ async function fetchViaHttp(auth, { fetch, now }) {
   return { status: STATUS.ok, windows, plan: planLabel(body?.plan_type) };
 }
 
+const DESKTOP_CODEX = [
+  "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+  "/Applications/Codex.app/Contents/Resources/codex",
+];
+
 function codexCommands({ env, platform, exists }) {
   if (env.TOKEN_GUARDIAN_CODEX_COMMAND) return [env.TOKEN_GUARDIAN_CODEX_COMMAND];
-  const app = "/Applications/Codex.app/Contents/Resources/codex";
-  return [platform === "darwin" && exists(app) ? app : null, "codex"].filter(Boolean);
+  // Codex ships inside the ChatGPT desktop app now; older installs had a separate Codex.app.
+  const apps = platform === "darwin" ? DESKTOP_CODEX.filter((file) => exists(file)) : [];
+  return [...apps, "codex"];
 }
 
 // Apps opened from Finder get a minimal PATH; add the usual CLI install locations.

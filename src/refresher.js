@@ -40,8 +40,11 @@ function createRefresher({
     timer = setTimer(() => refresh({ scheduled: true }), nextDelay());
   }
 
-  function refresh({ force = false, scheduled = false } = {}) {
-    if (latest && !scheduled) {
+  // `changed`: what is read has changed (limits turned on or off, a website sign-in added or
+  // removed), so the last status describes the old choice and is not reused, however fresh.
+  function refresh({ force = false, scheduled = false, changed = false } = {}) {
+    if (changed && inFlight) return inFlight.then(() => refresh({ changed: true }));
+    if (latest && !scheduled && !changed) {
       const age = now() - Date.parse(latest.generatedAt);
       if (age < (force ? manualFloorMs : refreshMs)) return Promise.resolve(latest);
     }
@@ -62,8 +65,17 @@ function createRefresher({
     return inFlight;
   }
 
+  // Merge late-arriving fields (e.g. a log scan that outlived its deadline) into the latest status.
+  function amend(fields) {
+    if (!latest) return null;
+    latest = { ...latest, ...fields };
+    onUpdate(latest);
+    return latest;
+  }
+
   return {
     refresh,
+    amend,
     stop: () => clearTimer(timer),
     get latest() { return latest; },
   };

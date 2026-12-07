@@ -3,18 +3,19 @@
   "productName": "Token Guardian",
   "version": "0.1.0",
   "private": true,
-  "description": "A small macOS menu-bar app that shows your Claude Code, Codex and Cursor subscription limits.",
+  "description": "A small macOS menu-bar app that shows your Claude Code and Codex subscription limits.",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "demo": "TOKEN_GUARDIAN_DEMO=1 electron . --show",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "dist": "bash scripts/package.sh"
   },
   "devDependencies": {
     "electron": "44.10.0"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.15.0"
   },
   "license": "MIT"
 }

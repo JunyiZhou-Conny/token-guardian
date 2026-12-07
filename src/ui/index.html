@@ -8,17 +8,118 @@
 </head>
 <body>
   <main class="panel">
+    <section id="welcome" class="welcome" role="dialog" aria-modal="true" aria-labelledby="w-title" hidden>
+      <h2 id="w-title" class="w-title"></h2>
+      <p id="w-lead" class="w-lead"></p>
+      <ul id="w-points" class="w-points"></ul>
+      <div class="a-setting w-setting">
+        <button id="w-limits" class="switch" type="button" role="switch" aria-checked="true" aria-describedby="w-limits-hint"><span class="switch-knob" aria-hidden="true"></span></button>
+        <div class="a-setting-text">
+          <span id="w-limits-label" class="a-setting-label"></span>
+          <span id="w-limits-hint" class="a-setting-hint"></span>
+        </div>
+      </div>
+      <div id="w-login-row" class="a-setting w-setting" hidden>
+        <button id="w-login" class="switch" type="button" role="switch" aria-checked="false"><span class="switch-knob" aria-hidden="true"></span></button>
+        <div class="a-setting-text"><span id="w-login-label" class="a-setting-label"></span></div>
+      </div>
+      <button id="w-start" class="w-start" type="button"></button>
+      <p id="w-foot" class="w-foot"></p>
+    </section>
     <header class="top">
-      <h1 id="title"></h1>
-      <div class="actions">
-        <button id="refresh" type="button"></button>
-        <button id="quit" type="button"></button>
+      <h1><span id="title"></span><span class="title-dot" aria-hidden="true">.</span></h1>
+      <div id="range" class="seg" role="group">
+        <button id="range-day" class="seg-btn" type="button" data-range="day" aria-pressed="true"></button>
+        <button id="range-week" class="seg-btn" type="button" data-range="week" aria-pressed="false"></button>
       </div>
     </header>
-    <p id="demo" class="demo" hidden></p>
-    <section id="cards" aria-live="polite"></section>
-    <footer id="updated" class="updated"></footer>
+    <section id="total" class="total" aria-live="polite">
+      <div class="total-head">
+        <span id="total-label" class="label"></span>
+        <span id="demo" class="demo" hidden></span>
+      </div>
+      <p id="total-number" class="total-number"></p>
+      <p id="total-cost" class="total-cost"></p>
+    </section>
+    <div class="views">
+      <section id="view-limits" class="view" role="tabpanel" aria-labelledby="tab-limits">
+        <section id="cards" aria-live="polite"></section>
+        <footer id="updated" class="foot"></footer>
+      </section>
+      <section id="view-sessions" class="view" role="tabpanel" aria-labelledby="tab-sessions" hidden>
+        <p id="s-summary" class="s-summary" hidden></p>
+        <div class="s-tools">
+          <div id="chips" class="chips" role="group"></div>
+          <label class="search-box">
+            <span class="icon icon-search" aria-hidden="true"></span>
+            <input id="search" class="search" type="search" autocomplete="off" spellcheck="false">
+          </label>
+        </div>
+        <p id="s-note" class="note" aria-live="polite" hidden></p>
+        <p id="s-announce" class="sr-only" role="status"></p>
+        <ul id="s-list" class="s-list"></ul>
+        <footer id="s-foot" class="foot"></footer>
+      </section>
+      <section id="view-assistant" class="view" role="tabpanel" aria-labelledby="tab-assistant" hidden>
+        <h2 id="a-now-head" class="a-head label"></h2>
+        <ul id="a-now" class="a-now" aria-labelledby="a-now-head"></ul>
+        <p id="a-now-note" class="a-empty" hidden></p>
+        <h2 id="a-attn-head" class="a-head label"></h2>
+        <ul id="a-insights" class="a-insights" aria-labelledby="a-attn-head"></ul>
+        <p id="a-attn-note" class="a-empty" hidden></p>
+        <h2 id="a-ask-head" class="a-head label"></h2>
+        <div id="a-presets" class="a-presets" role="group" aria-labelledby="a-ask-head"></div>
+        <form id="a-form" class="a-form">
+          <span class="icon icon-sparkles" aria-hidden="true"></span>
+          <input id="a-input" class="a-input" type="text" maxlength="500" autocomplete="off" spellcheck="false">
+          <button id="a-send" class="a-send" type="submit"><span class="icon icon-send" aria-hidden="true"></span></button>
+        </form>
+        <div id="a-answer" class="a-answer" hidden></div>
+        <p id="a-announce" class="sr-only" role="status"></p>
+        <footer class="a-settings">
+          <div class="a-setting">
+            <button id="a-ai" class="switch" type="button" role="switch" aria-checked="false" aria-describedby="a-ai-hint"><span class="switch-knob" aria-hidden="true"></span></button>
+            <div class="a-setting-text">
+              <span id="a-ai-label" class="a-setting-label"></span>
+              <span id="a-ai-hint" class="a-setting-hint"></span>
+            </div>
+          </div>
+          <div class="a-setting">
+            <button id="a-names" class="switch" type="button" role="switch" aria-checked="true" aria-describedby="a-names-hint"><span class="switch-knob" aria-hidden="true"></span></button>
+            <div class="a-setting-text">
+              <span id="a-names-label" class="a-setting-label"></span>
+              <span id="a-names-hint" class="a-setting-hint"></span>
+            </div>
+          </div>
+          <div class="a-setting">
+            <button id="a-limits" class="switch" type="button" role="switch" aria-checked="true" aria-describedby="a-limits-hint"><span class="switch-knob" aria-hidden="true"></span></button>
+            <div class="a-setting-text">
+              <span id="a-limits-label" class="a-setting-label"></span>
+              <span id="a-limits-hint" class="a-setting-hint"></span>
+            </div>
+          </div>
+          <div id="a-web" class="a-web" hidden></div>
+          <button id="a-sent-toggle" class="a-disclose" type="button" aria-expanded="false" aria-controls="a-sent"><span class="icon icon-chevron" aria-hidden="true"></span><span id="a-sent-label"></span></button>
+          <div id="a-sent" class="a-sent" hidden>
+            <p id="a-sent-note" class="a-setting-hint"></p>
+            <pre id="a-preview" class="a-preview" tabindex="0"></pre>
+          </div>
+        </footer>
+      </section>
+    </div>
+    <footer class="bottom">
+      <div id="tabs" class="tabs" role="tablist">
+        <button id="tab-limits" class="tab" type="button" role="tab" data-view="limits" aria-selected="true" aria-controls="view-limits"><span class="icon icon-gauge" aria-hidden="true"></span><span class="tab-label"></span></button>
+        <button id="tab-sessions" class="tab" type="button" role="tab" data-view="sessions" aria-selected="false" aria-controls="view-sessions" tabindex="-1"><span class="icon icon-list" aria-hidden="true"></span><span class="tab-label"></span></button>
+        <button id="tab-assistant" class="tab" type="button" role="tab" data-view="assistant" aria-selected="false" aria-controls="view-assistant" tabindex="-1"><span class="icon icon-sparkles" aria-hidden="true"></span><span class="tab-label"></span></button>
+      </div>
+      <div class="actions">
+        <button id="refresh" class="icon-btn" type="button"><span class="icon icon-refresh" aria-hidden="true"></span></button>
+        <button id="quit" class="icon-btn" type="button"><span class="icon icon-power" aria-hidden="true"></span></button>
+      </div>
+    </footer>
   </main>
+  <script src="sessionsModel.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

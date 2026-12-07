@@ -64,6 +64,20 @@ test("manual refresh is honored at most once a minute", async () => {
   assert.equal(loads(), 2);
 });
 
+test("a change of what is read is loaded at once, even seconds after the last load", async () => {
+  const { c, refresher, loads } = setup();
+  await refresher.refresh();
+  await c.advance(5_000);
+  await refresher.refresh({ force: true });
+  assert.equal(loads(), 1, "a plain manual refresh still waits");
+  await refresher.refresh({ changed: true });
+  assert.equal(loads(), 2);
+  // While a load is running, the change is loaded again afterwards instead of sharing the old answer.
+  const [first, second] = [refresher.refresh({ changed: true }), refresher.refresh({ changed: true })];
+  await Promise.all([first, second]);
+  assert.equal(loads(), 4);
+});
+
 test("refreshes shortly after a window resets instead of waiting the full interval", async () => {
   const { c, refresher, loads } = setup({ resetsInMs: 90_000 });
   await refresher.refresh();
@@ -90,4 +104,16 @@ test("concurrent callers share one request and a failed load keeps the last stat
   assert.equal(loads, 2);
   assert.equal(refresher.latest, a);
   assert.equal(c.pending().length, 1);
+});
+
+test("amend merges a late result into the latest status and announces it", async () => {
+  const c = clock();
+  const updates = [];
+  const load = async () => ({ generatedAt: new Date(c.now()).toISOString(), providers: [], usage: { status: "loading" } });
+  const refresher = createRefresher({ load, onUpdate: (s) => updates.push(s), now: c.now, setTimer: c.setTimer, clearTimer: c.clearTimer });
+  assert.equal(refresher.amend({ usage: { status: "ok" } }), null, "nothing to amend before the first load");
+  await refresher.refresh();
+  refresher.amend({ usage: { status: "ok", tokens: 3 } });
+  assert.deepEqual(refresher.latest.usage, { status: "ok", tokens: 3 });
+  assert.equal(updates.length, 2);
 });

@@ -130,16 +130,20 @@ test("maps web errors to labeled statuses", async () => {
   }
 });
 
-test("prefers the Codex desktop app binary on macOS when it exists", async () => {
-  const spawned = [];
-  await fetchCodexLimits(deps({
-    platform: "darwin",
-    readFile: fakeFiles({}),
-    exists: (file) => file === "/Applications/Codex.app/Contents/Resources/codex",
-    spawnFn: (command) => {
-      spawned.push(command);
-      throw Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
-    },
-  }));
-  assert.deepEqual(spawned, ["/Applications/Codex.app/Contents/Resources/codex", "codex"]);
+test("prefers the Codex binary inside the desktop apps on macOS when present", async () => {
+  const chatgpt = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex";
+  const legacy = "/Applications/Codex.app/Contents/Resources/codex";
+  for (const [installed, expected] of [[[chatgpt], [chatgpt, "codex"]], [[legacy], [legacy, "codex"]], [[], ["codex"]]]) {
+    const spawned = [];
+    await fetchCodexLimits(deps({
+      platform: "darwin",
+      readFile: fakeFiles({}),
+      exists: (file) => installed.includes(file),
+      spawnFn: (command) => {
+        spawned.push(command);
+        throw Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
+      },
+    }));
+    assert.deepEqual(spawned, expected);
+  }
 });
