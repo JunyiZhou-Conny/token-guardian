@@ -1,18 +1,22 @@
 # Token Guardian
 
-A small macOS menu-bar app that answers one question: **how much of my AI coding subscription is
-left, and when does it reset?**
+**Final project submission.** A small macOS menu-bar app for people who use Claude Code and Codex on a
+subscription.
 
-For each tool it shows the plan, how much of each usage window is left, a countdown to the reset, and
-how many tokens you used today with what they would have cost at API prices:
+## Summary
 
-| Tool | What it shows | Status |
-| --- | --- | --- |
-| Claude Code | 5-hour window, weekly windows (including model-scoped ones such as "Weekly (Fable)"), monthly extra usage when turned on | Built; checked against the live endpoint |
-| Codex (ChatGPT plan) | 5-hour window, weekly window | Built; checked against the live endpoint |
-| Tokens and API-equivalent cost | Today, per tool and model, from local logs | Built; totals match [ccusage](https://ccusage.com) |
-| Sessions | Last 7 days of Claude Code and Codex sessions: working or idle and for how long, cost, context fullness, cache countdown | Built; needs the real-Mac checks below |
-| Assistant | What is running now, which session needs attention and what to do about it, and answers to questions about your sessions | Built; needs the real-Mac checks below |
+**The problem.** I usually have several Claude Code and Codex sessions open at once. Then I hit my plan
+limit and have no idea which session used it up, and the tools only tell me after I have hit the wall.
+
+**What Token Guardian does.** It sits in the menu bar and shows, in one glance, how much of each plan
+is left and which session is spending it. It reads only numbers the tools already keep (usage
+percentages, and the token counts in their local log files), never the conversations.
+
+| View | What it shows |
+| --- | --- |
+| **Limits** | For Claude Code and Codex: the plan, how much of each window (5-hour, weekly) is left, and a countdown to the reset. On top: tokens used today and what they would cost at API prices. |
+| **Sessions** | The last 7 days of sessions, running ones first: working or idle and for how long, cost, how full the conversation is, cost per hour, cache countdown. Buttons to copy a resume command or bring the session's window forward. |
+| **Assistant** | Which session needs attention and what to do about it, worked out by fixed rules with no AI. Optionally, answers to questions from your own Claude Code (off by default), with a preview of exactly what would be sent. |
 
 | Limits | Sessions | Assistant | An answer |
 | --- | --- | --- | --- |
@@ -20,10 +24,47 @@ how many tokens you used today with what they would have cost at API prices:
 
 *The screenshots use labeled demo data, not real usage.*
 
-## Run it
+Three decisions shaped the project:
 
-You need macOS, [Node.js 22.15 or newer](https://nodejs.org/), and to be signed in to the tools you
-want to see (run `claude` once, open Codex and sign in with ChatGPT).
+1. **Unknown stays unknown.** If the app cannot read or price a number, it says so ("not priced",
+   "context unknown", "no usage data") instead of showing a guess.
+2. **Alert on how full a conversation is and what it costs, not on raw tokens.** On one real day, 93% of
+   my Claude tokens were the model re-reading old conversation, so a token-count alarm would fire constantly.
+3. **Everything stays on the Mac unless I switch it on.** The app only suggests and copies text; it never
+   types into a session, and the AI part is optional and shows what it would send.
+
+## Repository structure
+
+| Path | Contents |
+| --- | --- |
+| `src/main.js` | Menu-bar icon and the popover window (Electron main process) |
+| `src/refresher.js` | When to refresh: every 5 minutes, after a limit resets, manual at most once a minute |
+| `src/preload.js` | The page's only bridge to the main process |
+| `src/providers/` | One reader per source: `claude.js` and `codex.js` (the sign-in each tool saved on the Mac), `web.js` (optional website sign-in, and the list of ChatGPT cloud sessions) |
+| `src/limits.js`, `src/status.js` | The shared card shape; collecting every provider so one failure never hides the others |
+| `src/usage/` | Tokens, cost and sessions from the local logs (`claudeLogs.js`, `codexLogs.js`, `sessions.js`, `live.js`), with dated price and context-window tables (`prices.js`, `models.js`) |
+| `src/assistant/` | The rules behind "Needs attention" (`insights.js`), the table that may be sent and the on-Mac answers (`snapshot.js`), the optional Claude Code call (`ask.js`) |
+| `src/sessionActions.js` | Resume command, clipboard texts and "Go to session" |
+| `src/webSignIn.js`, `src/settings.js` | The app's own browser profile for the optional website sign-in; saved switches and first-run state |
+| `src/ui/` | The window: plain HTML, CSS and JavaScript; all on-screen text is in `COPY` in `app.js` |
+| `src/demo.js` | Labeled demo data for `npm run demo` and the screenshots |
+| `test/` | 19 `node:test` suites with made-up fixtures (`test/fixtures/`) |
+| `scripts/` | `package.sh` (build the `.dmg`), `usage-check.js` and `sessions-check.js` (print the numbers for cross-checking), `alert-replay.js` (replay alert rules over past logs), `capture.js` (render the window to a PNG), `web-probe.js`, `make-icon.js`, `make-tray-icon.cjs` (development aids) |
+| `docs/` | The screenshots used in this README |
+| `journals/` | Project journals |
+| `CLAUDE.md` | Rules for contributors and coding agents (layout, privacy rules) |
+| `THIRD_PARTY_NOTICES.md` | Credits and licenses for the projects this one learned from |
+
+## Setup and running
+
+**Requirements**
+
+- macOS (built and tested on Apple Silicon).
+- [Node.js 22.15 or newer](https://nodejs.org/) and npm.
+- No API key. To see real numbers you need to be signed in to the tools you use: run `claude` once,
+  and open Codex and sign in with ChatGPT. Without any sign-in, use the demo mode below.
+
+**Run from source**
 
 ```sh
 git clone https://github.com/JunyiZhou-Conny/token-guardian.git
@@ -32,21 +73,41 @@ npm install
 npm start
 ```
 
-A gauge icon and a percentage appear in the menu bar. Click it to open the usage window; right-click
-for **Refresh now** and **Quit**. The menu-bar number is your most-used window across all tools; a
-dot after it (`61% •`) means the Assistant has a warning for you.
-
-The window has three views, switched at the bottom: **Limits**, **Sessions** and **Assistant**. The big
-number at the top is the tokens used today; **7 days** switches it to the sum of the sessions list.
+A gauge icon and a percentage appear in the menu bar. Click it to open the window; right-click for
+**Refresh now** and **Quit**. The first launch shows a [welcome screen](docs/screenshot-welcome-demo.png) that says what is read; nothing is
+read before you press "Get started", and "Show plan limits" can be turned off to use local logs only.
+The menu-bar number is your most-used window across both tools; a dot after it (`61% •`) means the
+Assistant has a warning for you. The window has three views, switched at the bottom; the big number at
+the top is the tokens used today, and **7 days** switches it to the sum of the sessions list.
 
 On macOS, Claude Code keeps its sign-in in the Keychain item "Claude Code-credentials", which Token
 Guardian reads with the built-in `security` tool. macOS may ask whether to allow that; choose
 **Always Allow** so later refreshes stay quiet. If access is denied, the Claude card says so instead of
-showing numbers. *(Whether and how this prompt appears still needs a real-Mac check.)*
+showing numbers.
 
-To look at the interface without any sign-in: `npm run demo`.
+**Try it without any sign-in (demo data)**
 
-## Website sign-in (optional)
+```sh
+npm run demo
+```
+
+**Run the tests** (any OS, no install needed)
+
+```sh
+npm test
+```
+
+**Build the app (unsigned `.dmg`)**
+
+```sh
+npm install && npm run dist      # makes dist/Token-Guardian-<version>-<arch>.dmg
+```
+
+Open the `.dmg` and drag Token Guardian to Applications. The app is not signed with an Apple Developer
+ID, so on first launch macOS blocks it: open System Settings > Privacy & Security and click
+"Open Anyway".
+
+### Website sign-in (optional)
 
 By default the plan limits are read with the sign-in Claude Code and Codex saved on the Mac. If you
 would rather not allow that, open the Assistant tab, scroll to "Website sign-in" and sign in to
@@ -56,16 +117,21 @@ The sign-in lives in Token Guardian's own browser profile; "Sign out" deletes it
 Google account may be refused by Google inside an app window, and passkeys do not work there; use an
 email code or the cookie instead.
 
-## Download build (unsigned)
+#### Cloud sessions
 
-```sh
-npm install && npm run dist      # makes dist/Token-Guardian-<version>-<arch>.dmg
-```
+ChatGPT chats and Codex cloud tasks run on OpenAI's servers and leave no log on your Mac, so the
+Sessions tab cannot see them on its own. While you are signed in to chatgpt.com here, Token Guardian
+also asks the website for its list of chats and cloud tasks and shows the ones used in the last 7 days
+under "On OpenAI's servers" (the **Cloud** filter): title and time only.
 
-Open the `.dmg` and drag Token Guardian to Applications. The app is not signed with an Apple Developer
-ID yet, so on first launch macOS blocks it: open System Settings > Privacy & Security and click
-"Open Anyway". The first launch shows a welcome screen that says what is read; nothing is read before you
-press "Get started", and "Show plan limits" can be turned off to use local logs only.
+- OpenAI reports no token count or cost per chat or task, so these rows have none and are not part of
+  any total. Their use still shows in the plan limits. Estimating from the text was measured against
+  local Codex sessions and came to 2-5% of the real usage, so no estimate is shown.
+- Only the two lists are requested (with the limits, at most every 5 minutes), never a conversation
+  itself. The list is every ChatGPT chat on the account; the website does not mark which are Codex.
+- Titles are shown in the window and nowhere else: they are not saved, not logged, and not part of
+  what the Assistant may send. Signing out of chatgpt.com here removes the rows.
+- Claude's cloud sessions are not listed yet.
 
 ## How it works
 
@@ -121,13 +187,13 @@ as "Today" (session totals cover each session's whole history in those log files
   request, plus the cost per hour over the last 10 minutes (live sessions only) and an estimated
   prompt-cache countdown (Claude only: last request + 1 hour or 5 minutes, depending on the cache it wrote).
 
-Live sessions come first. Filter with **All / Live / Claude / Codex** or search by title, project,
+Live sessions come first. Filter with **All / Live / Claude / Codex / Cloud** or search by title, project,
 model, tool or the first characters of the session id; search runs only on your Mac. Click a row for
 details (start time, replies, tokens by type, subagents, compactions, models) and buttons:
 
 - **Copy resume command**: `cd '<folder>' && claude --resume <id>` or `codex resume <id>`.
 - **Go to session** (live Claude Code sessions): brings the Terminal or iTerm2 tab forward, or the app
-  that runs the session (for example VS Code or Cursor).
+  that runs the session (for example the Claude desktop app, VS Code or Cursor).
 - **Copy /compact** and **Copy hand-off prompt**, to paste into the session yourself.
 
 Token Guardian never types into a session; it only copies text and brings windows forward.
@@ -148,7 +214,7 @@ What it reads for this tab, besides the token counts above:
 **macOS permission:** the first "Go to session" for a Terminal or iTerm2 session asks for Automation
 permission ("Token Guardian wants to control Terminal"). If you decline, the button still brings the
 app forward but can't pick the tab. If the prompt is left unanswered for two minutes, the button says
-it is still waiting for permission instead. *(This still needs a real-Mac check.)* To compare the
+it is still waiting for permission instead. To compare the
 numbers with ccusage: `node scripts/sessions-check.js` or `--json` (both redacted: sessions are
 numbered, with no titles, folders or ids).
 
@@ -164,7 +230,7 @@ The **Assistant** view watches the sessions for you, so you don't have to open e
   | --- | --- |
   | Context nearly full (warning) | a running session's context is 80% full or more |
   | Limit nearly used (warning) | a plan window has 10% or less left |
-  | Spending fast | a running session costs $15 per hour or more (API-equivalent); a note, not a warning, so it does not set the menu-bar dot |
+  | Spending fast (warning) | a running session costs $60 per hour or more (API-equivalent, measured over the last 10 minutes) |
   | Cache about to expire | an idle Claude Code session at 40% context or more whose prompt cache ends within 5 minutes |
   | Cold and full | a running session at 60% context or more whose prompt cache has expired, so the next reply re-reads everything at full price |
   | Top spender | one session is at least half of today's cost and at least $5 (silent on a day with tokens that could not be priced) |
@@ -198,7 +264,6 @@ project names; answers shown in the window still use the real titles, which are 
 A cost that leaves out unpriced tokens is marked as a lower bound. Never sent: conversation text, session ids, working folders, sign-in tokens.
 
 The two switches are saved in `~/Library/Application Support/Token Guardian/settings.json`.
-*(The menu-bar dot, the saved settings and the signed-out message still need a real-Mac check.)*
 
 ## Privacy
 
@@ -212,57 +277,93 @@ The two switches are saved in `~/Library/Application Support/Token Guardian/sett
   IDs, conversation text, or full folder paths; the full folder appears only in a resume command you
   choose to copy. Titles, folders and ids are never logged, and never sent anywhere, with one exception
   that is off by default:
+- With the optional ChatGPT website sign-in, the titles and times of your ChatGPT chats and Codex
+  cloud tasks are read from chatgpt.com and shown in the window. They are not saved, not logged and
+  never part of what the Assistant may send.
 - With **AI answers** turned on in the Assistant view, each question you ask goes to Anthropic through
   your own Claude Code, together with the table shown under **See exactly what's sent** (numbers,
   session titles and project folder names; titles and names can be switched off). Conversation text,
   session ids and folder paths are never part of it. With AI answers off, the Assistant works entirely
   on your Mac.
 
-## Develop
+## Testing
 
-```sh
-npm test
-```
+- **Automated tests:** 179 tests in 19 suites (`npm test`), all passing. They use made-up responses, a
+  fake Codex CLI and a fake Claude Code, so they need no sign-in and no network. They cover the limit
+  readers, log parsing (duplicates, midnight, compressed files, unknown models), pricing, sessions,
+  the alert rules, the refresh timing, the buttons, and privacy: fixtures contain fake tokens, emails,
+  ids and folder paths, and the tests assert that none of them appear in any output or in what the
+  Assistant may send. GitHub Actions runs the suite on every push.
+- **Checked against an independent tool:** the app's token and cost totals were compared with
+  [ccusage](https://ccusage.com), which counts the same logs. Claude Code, one day: 27,412,607 tokens
+  and $19.48 in both. Codex, two days: 65,845,873 tokens / $12.78 and 16,005,904 tokens / $3.03 in both.
+- **Checked against the live services:** the limit readers were run against the real Claude and
+  ChatGPT usage services, not only against fixtures. This caught a real change: Anthropic had moved the
+  weekly limit into a new field, and the app had been silently missing it.
+- **Alert thresholds picked from real use:** `scripts/alert-replay.js` replays the rules over the last
+  7 days of logs and counts how often each threshold would have fired. The "spending fast" warning
+  moved from $15 to $60 per hour because of it.
+- **On a real Mac (mine, with my own accounts):** the menu-bar number and warning dot; the window
+  opening on the current desktop; "Go to session" finding the right app for sessions that run in the
+  Claude desktop app and in Cursor; settings surviving a restart; the website sign-in for claude.ai and
+  chatgpt.com; and the cloud-session list (18 chats read).
+- **An experiment that decided a feature:** cloud sessions report no token counts, so I measured
+  whether usage could be estimated from the conversation text instead. On 133 local Codex sessions
+  with known usage, the estimate came to 2.2% of the real tokens and 4.5% of the real cost. So the app
+  shows "no usage data" for cloud sessions instead of an estimate.
+- **Review:** for the larger milestones, several AI reviewers looked for mistakes and a second
+  reviewer had to confirm each finding before it counted. For the tokens-and-cost milestone this
+  found seven real problems, all fixed.
 
-Tests use synthetic responses and a fake Codex CLI, so they need no sign-in, network, or Electron
-download. They run on any OS; the real endpoints, the Keychain prompt, and menu-bar placement can only
-be checked on a Mac with real accounts.
+## Known limitations and bugs
 
-| File | Purpose |
-| --- | --- |
-| `src/main.js` | Menu-bar icon and window |
-| `src/refresher.js` | When to refresh: every 5 minutes, after resets, manual at most once a minute |
-| `src/preload.js` | The page's only bridge: read status and sessions, refresh, copy, go to session, the assistant, quit |
-| `src/sessionActions.js` | Resume command, clipboard texts and "Go to session" (main process only) |
-| `src/ui/` | The usage window (plain HTML, CSS, JS) |
-| `src/providers/claude.js`, `codex.js` | Read a sign-in, call one usage endpoint, map the answer |
-| `src/limits.js` | The shared card shape and small helpers |
-| `src/status.js` | Collects every provider; one failure never hides the others |
-| `src/assistant/` | The Assistant: rules for the notes (`insights.js`), the table that may be sent and the on-Mac answers (`snapshot.js`), the Claude Code call (`ask.js`) |
-| `src/settings.js` | The two Assistant switches, saved as JSON |
-| `src/usage/` | Today's tokens and cost and the Sessions view from local logs; dated price and context-window tables; live-session lookup |
-| `scripts/usage-check.js` | Prints today's totals per tool and model, for cross-checking |
-| `scripts/sessions-check.js` | Prints per-session numbers (always redacted), for cross-checking |
-| `scripts/capture.js` | Renders the window off-screen to a PNG (`--demo`, `--tab sessions\|assistant`, `--ask wrapUp`, `--redact` for shareable real-data shots); it never asks Claude |
-| `test/` | `node:test` suites and synthetic fixtures |
+- **Undocumented endpoints.** The plan limits come from the same services the tools' own apps use.
+  They are not public APIs and can change without notice; when one does, that card says
+  "Couldn't load usage" until the app is updated.
+- **Tested on one Mac.** Everything above was checked on my own machine and my own accounts. Other
+  plans, Intel Macs and other people's setups are untested.
+- **Unsigned app.** There is no Apple Developer ID, so macOS blocks the first launch until you choose
+  "Open Anyway".
+- **ChatGPT website sign-in.** The in-app login window cannot use passkeys and Google may refuse to
+  sign in inside an app, so ChatGPT usually needs the "Paste cookie" fallback, and a pasted cookie
+  expires after about a month.
+- **Cloud sessions have no usage.** ChatGPT chats and Codex cloud tasks are listed by title and time
+  only, because OpenAI reports no tokens or cost per session. The list is every ChatGPT chat on the
+  account (the website does not mark which are Codex). Claude's cloud sessions are not listed. A
+  running cloud task should show "working", but I have only seen finished ones on my account.
+- **Codex "live" is inferred.** Codex keeps no per-process status file, so a Codex session counts as
+  working if its log changed in the last 2 minutes, and it has no "Go to session" or cache countdown.
+- **"Go to session" in Terminal and iTerm2** (picking the exact tab, and the macOS Automation
+  permission prompt) has automated tests but has not been checked end to end on a real Mac.
+- **Cost is an estimate of value, not a bill.** It is what the standard API would charge for the same
+  requests, from a price table dated 2026-11-19 that has to be updated by hand. A model missing from
+  the table is shown as "not priced".
+- **Seven days only.** Sessions and totals cover files changed in the last 7 days.
 
-## Roadmap
+## Next steps
 
-1. ~~Menu-bar skeleton~~ and ~~Claude Code limits~~
-2. ~~Codex limits~~
-3. ~~Cursor limits~~ (dropped: not pursuing Cursor)
-4. ~~Clearer limits; tokens used today and API-equivalent cost~~
-5. Searchable Sessions view (built; real-Mac checks pending)
-6. Assistant: notes on sessions that need attention, and answers (built; real-Mac checks pending)
-7. Gentle alerts when a session gets expensive
-8. Website sign-in fallback
-9. Double-click launcher, real-Mac checklist, polish
+1. Have two or three other people install it, and fix what their Macs and plans turn up.
+2. Sign and notarize the app with an Apple Developer ID so it opens without "Open Anyway".
+3. Make the alert thresholds adjustable in the window, with snooze and optional notifications.
+4. Probe Claude's cloud sessions the same way as ChatGPT's, and list them if the website allows it.
+5. Fetch the price and context-window tables from a dated file instead of editing the code.
+6. Find a ChatGPT sign-in that does not need a pasted cookie.
 
-## Credits
+## Credits and citations
 
-The approach to reading each tool's limits and the look of the window are adapted from
-[Javis603/token-monitor](https://github.com/Javis603/token-monitor) (MIT). See
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The earlier, larger Token Guardian prototype is kept
-on the [`archive/guardian-v1`](https://github.com/JunyiZhou-Conny/token-guardian/tree/archive/guardian-v1) branch.
+- **[Javis603/token-monitor](https://github.com/Javis603/token-monitor) (MIT).** The approach to
+  reading each tool's limits and the look of the window are adapted from it, and the two provider
+  icons are copied from it.
+- **[ryoppippi/ccusage](https://github.com/ryoppippi/ccusage) (MIT).** How tokens are counted from the
+  local logs follows the approach it documents; it was also used to cross-check the totals.
+- **AI coding assistants.** The code was written with Claude Code (and, early on, Codex) under my
+  direction: I chose the problem, the features, the privacy rules and the checks, and reviewed the
+  results. Commits written this way are marked `Co-Authored-By: Claude`.
+- **Pricing and model data** come from Anthropic's and OpenAI's public pricing and model pages (dates
+  are in `src/usage/prices.js` and `src/usage/models.js`).
+- The earlier, larger Token Guardian prototype (built on xiufengsun/TokenTracker, MIT) is kept on the
+  [`archive/guardian-v1`](https://github.com/JunyiZhou-Conny/token-guardian/tree/archive/guardian-v1)
+  branch; none of it is in this version.
 
+Full notices and license texts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 License: [MIT](LICENSE).
