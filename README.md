@@ -367,9 +367,6 @@ The two switches are saved in `~/Library/Application Support/Token Guardian/sett
 
 ## Credits and citations
 
-- **[Javis603/token-monitor](https://github.com/Javis603/token-monitor) (MIT).** The approach to
-  reading each tool's limits and the look of the window are adapted from it, and the two provider
-  icons are copied from it.
 - **[ryoppippi/ccusage](https://github.com/ryoppippi/ccusage) (MIT).** How tokens are counted from the
   local logs follows the approach it documents; it was also used to cross-check the totals.
 - **AI coding assistants.** The code was written with Claude Code (and, early on, Codex) under my
