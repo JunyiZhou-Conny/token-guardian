@@ -12,7 +12,8 @@
 //   npx electron scripts/capture.js --demo --tab assistant --ask wrapUp --out docs/screenshot-assistant-demo.png
 //
 // --tab limits|sessions|assistant picks the view, --expand opens the first session row,
-// --range week switches the total to 7 days. --ask wrapUp|howLong|spend clicks that question in the
+// --range week switches the total to 7 days. --filter all|live|claude|codex|cloud picks a Sessions
+// filter and --cloud adds made-up cloud rows. --ask wrapUp|howLong|spend clicks that question in the
 // Assistant view first, and --sent opens "See exactly what's sent". No capture ever asks Claude:
 // AI answers stay off here, so questions are answered from the numbers (or the demo text).
 // --redact replaces session titles with "Session 1", "Session 2"…, project folders with
@@ -83,6 +84,16 @@ app.whenReady().then(async () => {
   }
   if (REDACT) sessions = redact(sessions);
   ipcMain.handle("status:get", () => status);
+  // --cloud adds made-up cloud rows (the real ones need the chatgpt.com sign-in, which captures never use).
+  if (args.includes("--cloud")) {
+    const at = Date.now();
+    const row = (n, kind, title, minutesAgo, live = null) => ({ id: `cloud-fake-${n}`, tool: "codex", cloud: true, kind, title, live, statusSince: null, startedAt: at - 3 * 86_400_000, lastActivityAt: at - minutesAgo * 60_000 });
+    sessions = { ...sessions, cloud: { status: "ok", truncated: false, list: [
+      row(1, "task", "Add retry to the upload worker", 2, "working"),
+      row(2, "chat", "Plan the parser rewrite", 95),
+      row(3, "chat", "Explain zstd frame format", 60 * 26),
+    ] } };
+  }
   ipcMain.handle("sessions:get", () => sessions);
   ipcMain.handle("sessions:copy", () => ({ ok: false, code: "demo" }));
   ipcMain.handle("sessions:focus", () => ({ ok: false, code: "demo" }));
@@ -116,7 +127,7 @@ app.whenReady().then(async () => {
   if (RANGE === "week") await win.webContents.executeJavaScript('document.getElementById("range-week").click()');
   if (TAB !== "limits") await win.webContents.executeJavaScript(`document.getElementById("tab-${TAB}").click()`);
   await wait(300);
-  const FILTER = args.includes("--filter") ? args[args.indexOf("--filter") + 1] : null; // all | live | claude | codex
+  const FILTER = args.includes("--filter") ? args[args.indexOf("--filter") + 1] : null; // all | live | claude | codex | cloud
   if (TAB === "sessions" && /^[a-z]+$/.test(FILTER || "")) {
     await win.webContents.executeJavaScript(`document.querySelector('[data-filter="${FILTER}"]')?.click()`);
     await wait(300);

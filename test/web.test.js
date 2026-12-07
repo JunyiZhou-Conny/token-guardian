@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { fetchClaudeWebLimits, fetchCodexWebLimits } = require("../src/providers/web");
+const { fetchClaudeWebLimits, fetchCodexWebLimits, fetchCodexCloudSessions } = require("../src/providers/web");
 const { plainUserAgent, cleanCookieValue, createWebSignIn } = require("../src/webSignIn");
 const { collectStatus } = require("../src/status");
 
@@ -79,6 +79,85 @@ test("chatgpt.com: a signed-out session document means expired", async () => {
   const result = await fetchCodexWebLimits({ getJson: site({ "/api/auth/session": { status: 200, body: {} } }).getJson, now });
   assert.equal(result.status, "expired");
   assert.deepEqual(result.windows, []);
+});
+
+// Cloud sessions: made-up chats and tasks. The server ids and the token must not come back out.
+const CHATS = "/backend-api/conversations?offset=0&limit=28&order=updated";
+const TASKS = "/backend-api/wham/tasks/list?limit=20";
+const CHAT_ID = "aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb";
+const TASK_ID = "task_e_0123456789abcdef0123456789abcdef";
+const DAY = 86_400_000;
+const SINCE = NOW - 7 * DAY;
+const iso = (ms) => new Date(ms).toISOString();
+const cloudSite = (extra = {}) => site({
+  "/api/auth/session": { status: 200, body: { accessToken: TOKEN, user: { email: EMAIL } } },
+  [CHATS]: { status: 200, body: { total: 4, items: [
+    { id: CHAT_ID, title: "  Plan the parser rewrite  ", create_time: iso(NOW - 10 * DAY), update_time: iso(NOW - 3_600_000), is_archived: false, workspace_id: ORG },
+    { id: "chat-old", title: "Older than the window", create_time: iso(NOW - 30 * DAY), update_time: iso(NOW - 8 * DAY) },
+    { id: "chat-archived", title: "Archived", create_time: iso(NOW - DAY), update_time: iso(NOW - DAY), is_archived: true },
+    { id: "chat-untitled", title: null, create_time: iso(NOW - 2 * DAY), update_time: iso(NOW - 2 * DAY) },
+    { id: "chat-no-time", title: "No time" },
+  ] } },
+  [TASKS]: { status: 200, body: { items: [
+    { id: TASK_ID, title: "Add retry to the upload worker", created_at: (NOW - 9 * DAY) / 1000, updated_at: (NOW - 9 * DAY) / 1000, archived: false, task_status_display: { latest_turn_status_display: { turn_id: "turn-secret", turn_status: "in_progress" }, environment_label: "acme/api" } },
+    { id: "task-done", title: "Finished long ago", created_at: (NOW - 60 * DAY) / 1000, updated_at: (NOW - 60 * DAY) / 1000, task_status_display: { latest_turn_status_display: { turn_status: "completed" } } },
+  ] } },
+  ...extra,
+});
+
+test("chatgpt.com cloud sessions: titles and times from the two lists, ids hashed, nothing private", async () => {
+  const { getJson, calls } = cloudSite();
+  const result = await fetchCodexCloudSessions({ getJson, since: SINCE, now });
+  assert.equal(result.status, "ok");
+  assert.deepEqual(result.list.map((row) => [row.kind, row.title, row.live]), [
+    ["task", "Add retry to the upload worker", "working"], // running: listed first, even though it started before the window
+    ["chat", "Plan the parser rewrite", null],
+    ["chat", null, null],
+  ]);
+  assert.equal(result.list[1].lastActivityAt, NOW - 3_600_000);
+  assert.equal(result.list[0].startedAt, NOW - 9 * DAY);
+  for (const row of result.list) {
+    assert.deepEqual(Object.keys(row).sort(), ["cloud", "id", "kind", "lastActivityAt", "live", "startedAt", "statusSince", "title", "tool"]);
+    assert.match(row.id, /^cloud-[0-9a-f]{16}$/);
+    assert.equal(row.tool, "codex");
+  }
+  assert.equal(new Set(result.list.map((row) => row.id)).size, 3);
+  assert.equal(result.truncated, false);
+  // Only the session document and the two lists are asked for: never a conversation itself.
+  assert.deepEqual(calls.map((call) => call.path), ["/api/auth/session", CHATS, TASKS]);
+  assert.equal(calls[1].headers.Authorization, `Bearer ${TOKEN}`);
+  noSecrets(result);
+  const text = JSON.stringify(result);
+  for (const secret of [CHAT_ID, TASK_ID, "chat-untitled", "turn-secret", "acme/api"]) assert.ok(!text.includes(secret), "no server ids or labels in the result");
+});
+
+test("chatgpt.com cloud sessions: the same id gives the same row key on every read", async () => {
+  const first = await fetchCodexCloudSessions({ getJson: cloudSite().getJson, since: SINCE, now });
+  const second = await fetchCodexCloudSessions({ getJson: cloudSite().getJson, since: SINCE, now });
+  assert.deepEqual(first.list.map((row) => row.id), second.list.map((row) => row.id));
+});
+
+test("chatgpt.com cloud sessions: failures are labeled and never throw", async () => {
+  const read = (routes) => fetchCodexCloudSessions({ getJson: site(routes).getJson, since: SINCE, now });
+  assert.deepEqual(await read({ "/api/auth/session": { status: 200, body: {} } }), { status: "expired", list: [] });
+  assert.deepEqual(await read({ "/api/auth/session": { status: 401, body: null } }), { status: "expired", list: [] });
+  assert.deepEqual(await read({ "/api/auth/session": new Error("offline") }), { status: "unavailable", list: [] });
+  const auth = { "/api/auth/session": { status: 200, body: { accessToken: TOKEN } } };
+  assert.deepEqual(await read({ ...auth, [CHATS]: { status: 429, body: null }, [TASKS]: { status: 500, body: null } }), { status: "throttled", list: [] });
+  assert.deepEqual(await read({ ...auth, [CHATS]: new Error("offline"), [TASKS]: new Error("offline") }), { status: "unavailable", list: [] });
+  // One list failing still shows the other.
+  const half = await fetchCodexCloudSessions({ getJson: cloudSite({ [TASKS]: { status: 500, body: null } }).getJson, since: SINCE, now });
+  assert.deepEqual([half.status, half.list.map((row) => row.kind)], ["ok", ["chat", "chat"]]);
+  // An unexpected body is an empty list, not a crash.
+  const odd = await read({ ...auth, [CHATS]: { status: 200, body: { items: "nope" } }, [TASKS]: { status: 200, body: null } });
+  assert.deepEqual([odd.status, odd.list], ["ok", []]);
+});
+
+test("chatgpt.com cloud sessions: a full page inside the window is marked as cut off", async () => {
+  const items = Array.from({ length: 28 }, (_, i) => ({ id: `chat-${i}`, title: `Chat ${i}`, create_time: iso(NOW - DAY), update_time: iso(NOW - i * 60_000) }));
+  const full = await fetchCodexCloudSessions({ getJson: cloudSite({ [CHATS]: { status: 200, body: { items } } }).getJson, since: SINCE, now });
+  assert.equal(full.truncated, true);
+  assert.equal(full.list.filter((row) => row.kind === "chat").length, 28);
 });
 
 test("collectStatus: an override replaces a tool's reader, which is then not called", async () => {

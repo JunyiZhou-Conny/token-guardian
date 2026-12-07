@@ -33,7 +33,7 @@ const COPY = {
   },
   web: {
     label: "Website sign-in (optional)",
-    hint: "Off by default: limits come from the sign-in Claude Code and Codex saved on this Mac. Sign in here to read them from claude.ai or chatgpt.com instead.",
+    hint: "Off by default: limits come from the sign-in Claude Code and Codex saved on this Mac. Sign in here to read them from claude.ai or chatgpt.com instead. With ChatGPT signed in, the Sessions tab also lists your ChatGPT chats and Codex cloud tasks of the last 7 days (titles and times only, shown here and not saved or sent anywhere).",
     names: { claude: "Claude", codex: "ChatGPT" },
     on: "in use", off: "off",
     signIn: "Sign in", signOut: "Sign out", paste: "Paste cookie", save: "Save", cancel: "Cancel",
@@ -127,13 +127,26 @@ const COPY = {
   windowUsage: (label, used) => `${label}: ${used}% used`,
   sessions: {
     filterLabel: "Filter sessions",
-    filters: { all: "All", live: "Live", claude: "Claude", codex: "Codex" },
+    filters: { all: "All", live: "Live", claude: "Claude", codex: "Codex", cloud: "Cloud" },
     searchLabel: "Search title, project, model or id",
     searchPlaceholder: "Search",
     loading: "Reading sessions…",
     empty: "No sessions in the last 7 days.",
     noMatch: "No sessions match.",
-    cloudNote: "Cloud sessions (the ones that run on OpenAI's or Anthropic's servers) leave no log on this Mac, so they can't be listed. Their use still shows in Limits.",
+    cloudNote: "Cloud sessions (the ones that run on OpenAI's or Anthropic's servers) leave no log on this Mac. Sign in to chatgpt.com in the Assistant tab to list ChatGPT's by title and time. Their use still shows in Limits.",
+    // Sessions that run on OpenAI's servers, listed from chatgpt.com: a title and a time, nothing more.
+    cloud: {
+      heading: (n) => `On OpenAI's servers · ${n}`,
+      hint: "From chatgpt.com: titles and times only. OpenAI reports no tokens or cost per session, so these are not in the totals.",
+      truncated: "Only the most recent chats are listed.",
+      kinds: { chat: "ChatGPT chat", task: "Codex cloud task" },
+      noUsage: "no usage data",
+      failed: {
+        expired: "The chatgpt.com sign-in expired, so cloud sessions can't be listed.",
+        throttled: "chatgpt.com asked to slow down; cloud sessions will be listed again shortly.",
+        unavailable: "Couldn't read the cloud sessions from chatgpt.com.",
+      },
+    },
     noLogs: "No Claude Code or Codex logs on this Mac yet.",
     unavailable: "Couldn't read the session logs.",
     untitled: "Untitled session",
@@ -633,6 +646,26 @@ function renderSessionRow(session, index) {
   return item;
 }
 
+// A session that runs on OpenAI's servers: there is nothing to open, copy or bring forward, and no
+// usage to show, so the row is plain text.
+function renderCloudRow(session) {
+  const C = COPY.sessions.cloud;
+  const item = el("li", `s-item cloud ${session.tool}`);
+  const row = el("div", "s-row");
+  const state = stateText(session);
+  const line1 = el("span", "s-line1");
+  line1.append(sessionIcon(session.tool, state.kind === "working"), el("span", "sr-only", `${C.kinds[session.kind] || ""}: `),
+    el("span", "s-title", session.title || COPY.sessions.untitled));
+  const line2 = el("span", "s-line2");
+  const about = el("span", "s-about");
+  if (C.kinds[session.kind]) about.append(el("span", "s-lead", C.kinds[session.kind]), el("span", "s-sep", " · "));
+  about.append(el("span", `s-state ${state.kind}`, state.text));
+  line2.append(about, el("span", "s-tokens", C.noUsage));
+  row.append(line1, line2);
+  item.append(row);
+  return item;
+}
+
 function renderChips() {
   const chips = $("chips");
   if (chips.childElementCount) {
@@ -681,16 +714,29 @@ function renderSessions() {
   summary.hidden = false;
   summary.textContent = live.working + live.idle + live.recent ? parts.join(" · ") : S.none;
   const shown = visibleSessions(sessions.list, view);
+  // Cloud sessions come from chatgpt.com (only while signed in there) and are listed after the local ones.
+  const cloud = sessions.cloud || null;
+  const cloudList = cloud?.status === "ok" ? cloud.list : [];
+  const cloudShown = visibleSessions(cloudList, view);
+  const nothing = !shown.length && !cloudShown.length;
   // One tool's logs failing must not look like that tool had no sessions.
   const messages = Object.entries(sessions.tools || {}).filter(([, value]) => value === "unavailable").map(([tool]) => COPY.sessions.toolUnavailable[tool]).filter(Boolean);
-  if (!shown.length) messages.push(sessions.list.length ? COPY.sessions.noMatch : COPY.sessions.empty);
+  if (nothing) messages.push(sessions.list.length + cloudList.length ? COPY.sessions.noMatch : COPY.sessions.empty);
+  const wantsCloud = !["live", "claude"].includes(view.filter) && !view.query;
   // The usual reason a session someone just used is missing.
-  if (!shown.length && view.filter !== "live" && !view.query) messages.push(COPY.sessions.cloudNote);
+  if (nothing && !cloud && wantsCloud) messages.push(COPY.sessions.cloudNote);
+  if (cloud && cloud.status !== "ok" && wantsCloud) messages.push(COPY.sessions.cloud.failed[cloud.status] || COPY.sessions.cloud.failed.unavailable);
   if (messages.length) {
     note.hidden = false;
     note.textContent = messages.join(" ");
   }
   shown.forEach((session, index) => listBox.append(renderSessionRow(session, index)));
+  if (cloudShown.length) {
+    const C = COPY.sessions.cloud;
+    const group = el("li", "s-group");
+    group.append(el("span", "s-group-title", C.heading(cloudShown.length)), el("span", "s-group-hint", cloud.truncated ? `${C.hint} ${C.truncated}` : C.hint));
+    listBox.append(group, ...cloudShown.map(renderCloudRow));
+  }
   $("s-foot").textContent = COPY.sessions.footnote(sessions.pricesAsOf);
   if (focusKey?.id) {
     const again = [...listBox.querySelectorAll("button")].find((b) => b.dataset.id === focusKey.id && b.dataset.action === focusKey.action);

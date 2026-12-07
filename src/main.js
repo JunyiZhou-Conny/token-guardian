@@ -9,10 +9,10 @@ const path = require("node:path");
 const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, session, clipboard } = require("electron");
 const { collectStatus } = require("./status");
 const { createWebSignIn } = require("./webSignIn");
-const { fetchClaudeWebLimits, fetchCodexWebLimits } = require("./providers/web");
+const { fetchClaudeWebLimits, fetchCodexWebLimits, fetchCodexCloudSessions } = require("./providers/web");
 const { demoStatus, demoSessions } = require("./demo");
 const { createRefresher } = require("./refresher");
-const { createLocalCollector, createUsageTracker, nextLocalMidnight } = require("./usage/today");
+const { createLocalCollector, createUsageTracker, nextLocalMidnight, historyStart } = require("./usage/today");
 const { publicSessions } = require("./usage/sessions");
 const { clipboardText, focusSession } = require("./sessionActions");
 const { createAssistant } = require("./assistant");
@@ -59,9 +59,12 @@ async function loadStatus() {
     // Local logs only: the tools' sign-ins are not touched.
     const off = ["claude", "codex"].map((name) => providerResult(name, { status: STATUS.off }, Date.now));
     const usage = await getUsage().catch(() => ({ status: "unavailable" }));
+    refreshCloud(false);
     return { providers: off, usage: local.latest ? local.latest.usage : usage, generatedAt: new Date().toISOString() };
   }
-  const status = await collectStatus({ getUsage, override: await webReaders() });
+  const override = await webReaders();
+  refreshCloud(Boolean(override.codex)); // not awaited: the limit cards never wait for it
+  const status = await collectStatus({ getUsage, override });
   return local.latest ? { ...status, usage: local.latest.usage } : status;
 }
 
@@ -81,6 +84,36 @@ async function webReaders() {
     if (state[tool]) override[tool] = ({ now }) => fetchLimits({ now, getJson: (path, headers) => web.getJson(tool, path, headers) });
   }
   return override;
+}
+
+// Cloud sessions (ChatGPT chats, Codex cloud tasks): listed only while chatgpt.com is signed in
+// here, and asked for with the limits (same cadence), never with the 30 s log rescan. They are kept
+// apart from the local sessions, so the assistant never sees them and their titles are never sent.
+let cloud = null;
+let cloudRun = 0;
+let cloudBusy = false;
+const tellSessions = () => { if (win?.isVisible()) win.webContents.send("sessions:updated"); };
+function refreshCloud(signedIn) {
+  if (!signedIn) {
+    cloudRun += 1; // an answer still on its way belongs to a sign-in that is gone
+    cloudBusy = false;
+    if (cloud) {
+      cloud = null;
+      tellSessions();
+    }
+    return;
+  }
+  if (cloudBusy) return;
+  cloudBusy = true;
+  const run = cloudRun;
+  fetchCodexCloudSessions({ getJson: (path, headers) => web.getJson("codex", path, headers), since: historyStart(Date.now()) })
+    .catch(() => ({ status: STATUS.unavailable, list: [] }))
+    .then((result) => {
+      if (run !== cloudRun) return;
+      cloudBusy = false;
+      cloud = result;
+      tellSessions();
+    });
 }
 
 const refresher = createRefresher({
@@ -133,7 +166,7 @@ function scheduleMidnight() {
 async function getSessions({ force = false } = {}) {
   if (DEMO) return publicSessions(demoSessions());
   const result = force ? await rescanLocal() : local.latest || await local.get();
-  return publicSessions(result.sessions);
+  return { ...publicSessions(result.sessions), cloud };
 }
 
 function findSession(id) {

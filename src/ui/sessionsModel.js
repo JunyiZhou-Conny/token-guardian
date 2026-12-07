@@ -6,6 +6,7 @@
 (function expose(root) {
   // Search words for each tool (displayed names live in COPY in app.js).
   const TOOL_WORDS = { claude: "claude code", codex: "codex" };
+  const CLOUD_WORDS = "cloud chatgpt";
   const LIVE_STATES = new Set(["busy", "idle", "working", "recent"]);
   const ID_PREFIX_MIN = 3;
 
@@ -20,6 +21,7 @@
 
   function matchesFilter(session, filter) {
     if (filter === "live") return LIVE_STATES.has(session.live);
+    if (filter === "cloud") return session.cloud === true;
     if (filter === "claude" || filter === "codex") return session.tool === filter;
     return true;
   }
@@ -29,7 +31,7 @@
     const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return true;
     const models = [session.model, ...(session.models || [])].filter(Boolean);
-    const haystack = [session.title, session.project, TOOL_WORDS[session.tool], session.tool, ...models, ...models.map(formatModel)]
+    const haystack = [session.title, session.project, session.cloud ? CLOUD_WORDS : TOOL_WORDS[session.tool], session.tool, ...models, ...models.map(formatModel)]
       .filter(Boolean).join("\n").toLowerCase();
     const id = String(session.id || "").toLowerCase();
     return words.every((word) => haystack.includes(word) || (word.length >= ID_PREFIX_MIN && id.startsWith(word)));

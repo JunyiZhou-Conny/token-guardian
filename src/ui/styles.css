@@ -246,10 +246,10 @@ h2 { flex: 1; font-size: 14px; font-weight: 600; }
 /* ---- Sessions ---- */
 
 .s-summary { padding-top: 11px; color: var(--muted-strong); }
-.s-tools { display: flex; align-items: center; gap: 8px; padding: 9px 0 8px; }
-.chips { display: flex; gap: 4px; }
+.s-tools { display: flex; align-items: center; gap: 6px; padding: 9px 0 8px; }
+.chips { display: flex; gap: 3px; }
 .chip {
-  padding: 2px 8px;
+  padding: 2px 7px;
   border: 1px solid var(--line);
   border-radius: 999px;
   font-size: 11px;
@@ -302,6 +302,14 @@ h2 { flex: 1; font-size: 14px; font-weight: 600; }
 }
 .s-row:hover { background: rgba(255, 255, 255, 0.03); }
 .s-item.open .s-row:hover { background: none; }
+/* Cloud sessions: plain rows under their own heading; nothing to open. */
+.s-group { display: flex; flex-direction: column; gap: 2px; padding: 14px 8px 6px; }
+.s-group-title { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted-strong, var(--muted)); }
+.s-group-hint { font-size: 10.5px; line-height: 1.35; color: var(--muted); }
+.s-group + .s-item::before { display: none; }
+.s-item.cloud .s-row { padding-bottom: 9px; }
+.s-item.cloud .s-row:hover { background: none; }
+.s-item.cloud .s-title { font-weight: 500; }
 .s-line1, .s-line2, .s-line3 { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .s-line1 { align-items: center; }
 .s-icon { width: 13px; height: 13px; margin-right: -3px; color: var(--tool, var(--muted)); }

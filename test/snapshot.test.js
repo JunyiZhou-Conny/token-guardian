@@ -250,3 +250,13 @@ test("localAnswer is deterministic and knows only the three presets", () => {
   assert.equal(localAnswer("other", snapshot), null);
   assert.equal(localAnswer("wrapUp", null), null);
 });
+
+test("cloud sessions are never part of what may be sent", () => {
+  const cloud = { status: "ok", list: [{ id: "cloud-0123456789abcdef", tool: "codex", cloud: true, kind: "chat", title: "Private chat about hunter2", live: null, lastActivityAt: NOW - MIN }] };
+  for (const shareNames of [true, false]) {
+    const { snapshot, refs } = buildSnapshot({ sessions: { list: sessions(), cloud }, status: status(), insights: [], now: NOW, shareNames });
+    const text = JSON.stringify({ snapshot, refs: [...(refs instanceof Map ? refs : Object.entries(refs || {}))] });
+    assert.ok(!text.includes("Private chat") && !text.includes("cloud-0123456789abcdef"));
+    assert.equal(snapshot.sessions.length, sessions().length);
+  }
+});

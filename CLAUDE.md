@@ -75,6 +75,15 @@ The earlier Token Guardian prototype lives on the `archive/guardian-v1` branch; 
   it exists, let Chromium send it, delete it, or write a value the user pasted; never read it back, log
   it or pass it to the window. `scripts/web-probe.js` prints response shapes only. IPC: `web:get`,
   `web:open`, `web:signOut`, `web:paste`.
+- Cloud sessions: while chatgpt.com is signed in, `fetchCodexCloudSessions` (`src/providers/web.js`)
+  reads the website's two lists (ChatGPT chats, Codex cloud tasks; never a conversation itself) and
+  `main.js` (`refreshCloud`) keeps the rows of the last 7 days in `cloud`, asked for with the limits
+  (5-minute rule), not with the 30 s log rescan. `sessions:get` returns them as `cloud`
+  (`{ status, list, truncated }`, or `null` when not signed in), apart from `list`: the Sessions tab
+  shows them under their own heading and the **Cloud** filter, and nothing else uses them (no totals,
+  no insights, no assistant). The website reports no tokens or cost per session (checked 2026-12-03)
+  and an estimate from the text is off by 20-50x, so rows carry a title and times only. Server ids
+  are hashed into the row `id`. Claude's cloud sessions are not read.
 - Packaging: `scripts/package.sh` (`npm run dist`) copies the Electron app from `node_modules`, adds the
   sources, sets `LSUIElement`, ad-hoc signs it and makes a `.dmg` in `dist/` (ignored by git). There is no
   Apple Developer ID yet, so other Macs need "Open Anyway" once.
@@ -105,6 +114,9 @@ node scripts/sessions-check.js   # per-session numbers, redacted (Session N)
   - the window (renderer) gets only `publicSession` fields: `id`, `tool`, `title`, `project` (folder
     name only), `entrypoint`, `live`, `statusSince`, `model(s)`, times, counts, cost, context, cache, `canFocus`.
     Never the working folder (`cwd`), pid or tty; those stay in the main process.
+    Cloud rows (`cloud`) carry `id` (a hash, not the server's id), `tool`, `cloud`, `kind`, `title`,
+    `live`, `statusSince`, and two times. Their titles go to the window only: never to the assistant,
+    `buildSnapshot`, insights, logs or disk.
   - the clipboard gets the resume command (the only place the full folder appears), `/compact`, or the
     hand-off prompt, and only when the user clicks Copy.
   - Anthropic, through the user's own Claude Code sign-in, gets session titles and project folder

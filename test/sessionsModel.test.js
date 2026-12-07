@@ -13,6 +13,22 @@ const sessions = [
 ];
 const ids = (list) => list.map((s) => s.id.slice(0, 4));
 
+test("cloud sessions: their own filter, also under their tool, found by \"cloud\" or \"chatgpt\"", () => {
+  const cloud = [
+    { id: "cloud-1111", tool: "codex", cloud: true, kind: "task", title: "Add retry", live: "working" },
+    { id: "cloud-2222", tool: "codex", cloud: true, kind: "chat", title: "Plan the parser rewrite", live: null },
+  ];
+  const all = (list) => list.map((s) => s.id);
+  assert.deepEqual(all(visibleSessions(cloud, { filter: "cloud" })), ["cloud-1111", "cloud-2222"]);
+  assert.deepEqual(all(visibleSessions(cloud, { filter: "codex" })), ["cloud-1111", "cloud-2222"]);
+  assert.deepEqual(all(visibleSessions(cloud, { filter: "claude" })), []);
+  assert.deepEqual(all(visibleSessions(cloud, { filter: "live" })), ["cloud-1111"]);
+  assert.deepEqual(all(visibleSessions(cloud, { query: "chatgpt parser" })), ["cloud-2222"]);
+  assert.deepEqual(all(visibleSessions(cloud, { query: "cloud" })), ["cloud-1111", "cloud-2222"]);
+  assert.deepEqual(ids(visibleSessions(sessions, { filter: "cloud" })), [], "local sessions are never cloud");
+  assert.deepEqual(ids(visibleSessions(sessions, { query: "cloud" })), []);
+});
+
 test("search matches title, project, model, tool and the start of the id, all words together", () => {
   assert.deepEqual(ids(visibleSessions(sessions, { query: "parser" })), ["4f1c"]);
   assert.deepEqual(ids(visibleSessions(sessions, { query: "COMPILER" })), ["4f1c", "c0ff"]);
