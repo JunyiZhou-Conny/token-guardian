@@ -33,12 +33,15 @@ percentages, and the token counts in their local log files), never the conversat
 
 Three decisions shaped the project:
 
-1. **Unknown stays unknown.** If the app cannot read or price a number, it says so ("not priced",
-   "context unknown", "no usage data") instead of showing a guess.
-2. **Alert on how full a conversation is and what it costs, not on raw tokens.** On one real day, 93% of
-   my Claude tokens were the model re-reading old conversation, so a token-count alarm would fire constantly.
-3. **Everything stays on the Mac unless I switch it on.** The app only suggests and copies text; it never
-   types into a session, and the AI part is optional and shows what it would send.
+1. **Unknown stays unknown.** If the app cannot read a number, it says so instead of guessing. Cloud
+   sessions show "no usage data": the website reports no tokens for them, and an estimate from the
+   conversation text came to under 5% of the real number.
+2. **Ready-made prompts, one click away.** The fix for a heavy session (`/compact`, a hand-off prompt
+   for a new chat, or the command to resume it) is copied to my clipboard. I paste it myself; the app
+   never types into a session.
+3. **A small, fast model.** Questions about my sessions go to Haiku through my own Claude Code: one
+   call per question, off by default. It gets the numbers (and session titles, unless I switch those
+   off), never the conversations.
 
 ## Repository structure
 
