@@ -1,8 +1,14 @@
 # Token Guardian
 
 **Final project submission.** A small macOS menu-bar app for people who use Claude Code and Codex on a
-subscription. **[Download for Mac](https://github.com/JunyiZhou-Conny/token-guardian/releases/latest)**
-(Apple Silicon, unsigned: see [Setup and running](#setup-and-running)).
+subscription.
+
+To install it on an Apple Silicon Mac, paste this into Terminal (details in
+[Setup and running](#setup-and-running)):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/JunyiZhou-Conny/token-guardian/main/scripts/install.sh | bash
+```
 
 ## Summary
 
@@ -50,7 +56,7 @@ Three decisions shaped the project:
 | `src/ui/` | The window: plain HTML, CSS and JavaScript; all on-screen text is in `COPY` in `app.js` |
 | `src/demo.js` | Labeled demo data for `npm run demo` and the screenshots |
 | `test/` | 19 `node:test` suites with made-up fixtures (`test/fixtures/`) |
-| `scripts/` | `package.sh` (build the `.dmg`), `usage-check.js` and `sessions-check.js` (print the numbers for cross-checking), `alert-replay.js` (replay alert rules over past logs), `capture.js` (render the window to a PNG), `web-probe.js`, `make-icon.js`, `make-tray-icon.cjs` (development aids) |
+| `scripts/` | `install.sh` (the Terminal install line), `package.sh` (build the `.dmg`), `usage-check.js` and `sessions-check.js` (print the numbers for cross-checking), `alert-replay.js` (replay alert rules over past logs), `capture.js` (render the window to a PNG), `web-probe.js`, `make-icon.js`, `make-tray-icon.cjs` (development aids) |
 | `docs/` | The screenshots used in this README |
 | `journals/` | Project journals |
 | `CLAUDE.md` | Rules for contributors and coding agents (layout, privacy rules) |
@@ -60,17 +66,28 @@ Three decisions shaped the project:
 
 **Install the app (easiest, no Node needed)**
 
-1. Download `Token-Guardian-<version>-arm64.dmg` from the
-   [latest release](https://github.com/JunyiZhou-Conny/token-guardian/releases/latest) (Apple Silicon Macs).
-2. Open the `.dmg` and drag Token Guardian to Applications.
-3. Open Token Guardian. The app is not signed with an Apple Developer ID, so macOS blocks the first
-   launch: open System Settings > Privacy & Security, scroll down to the message about Token Guardian
-   and click "Open Anyway". This is needed once.
-4. A gauge icon appears in the menu bar and a welcome screen says what the app reads. Nothing is read
-   before you press "Get started".
+Open Terminal and paste this line (Apple Silicon Macs):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/JunyiZhou-Conny/token-guardian/main/scripts/install.sh | bash
+```
+
+It downloads the latest release, puts Token Guardian in Applications and opens it. A gauge icon appears
+in the menu bar and a welcome screen says what the app reads. Nothing is read before you press
+"Get started". The script is [`scripts/install.sh`](scripts/install.sh): about 50 lines, no `sudo`. Run
+the same line again later to update.
 
 To see real numbers you need to be signed in to the tools you use (run `claude` once; open Codex and
 sign in with ChatGPT).
+
+*Or download it in the browser.* Get `Token-Guardian-<version>-arm64.dmg` from the
+[latest release](https://github.com/JunyiZhou-Conny/token-guardian/releases/latest), open it and drag
+Token Guardian to Applications. This way macOS blocks the first launch with "Apple could not verify
+Token Guardian is free of malware": every app downloaded in a browser gets this unless its developer
+pays for an Apple Developer ID, which this project does not have yet. Click "Done", open System
+Settings > Privacy & Security, scroll down to the message about Token Guardian and click "Open Anyway".
+This is needed once. The Terminal line above installs the same file and does not hit this step,
+because macOS only checks files that a browser marked as downloaded.
 
 **Requirements**
 
@@ -119,9 +136,9 @@ npm test
 npm install && npm run dist      # makes dist/Token-Guardian-<version>-<arch>.dmg
 ```
 
-Open the `.dmg` and drag Token Guardian to Applications. The app is not signed with an Apple Developer
-ID, so on first launch macOS blocks it: open System Settings > Privacy & Security and click
-"Open Anyway".
+Open the `.dmg` and drag Token Guardian to Applications. A copy you build yourself opens directly. The
+app is not signed with an Apple Developer ID, so a copy that someone else downloads in a browser needs
+"Open Anyway" once (see above).
 
 ### Website sign-in (optional)
 
@@ -338,8 +355,9 @@ The two switches are saved in `~/Library/Application Support/Token Guardian/sett
   "Couldn't load usage" until the app is updated.
 - **Tested on one Mac.** Everything above was checked on my own machine and my own accounts. Other
   plans, Intel Macs and other people's setups are untested.
-- **Unsigned app.** There is no Apple Developer ID, so macOS blocks the first launch until you choose
-  "Open Anyway".
+- **Unsigned app.** There is no Apple Developer ID, so a copy downloaded in a browser is blocked on
+  first launch ("Apple could not verify...") until you choose "Open Anyway". The Terminal install
+  line avoids that step, but it asks people to paste a command instead.
 - **ChatGPT website sign-in.** The in-app login window cannot use passkeys and Google may refuse to
   sign in inside an app, so ChatGPT usually needs the "Paste cookie" fallback, and a pasted cookie
   expires after about a month.
@@ -359,7 +377,7 @@ The two switches are saved in `~/Library/Application Support/Token Guardian/sett
 ## Next steps
 
 1. Have two or three other people install it, and fix what their Macs and plans turn up.
-2. Sign and notarize the app with an Apple Developer ID so it opens without "Open Anyway".
+2. Sign and notarize the app with an Apple Developer ID so a browser download opens without "Open Anyway".
 3. Make the alert thresholds adjustable in the window, with snooze and optional notifications.
 4. Probe Claude's cloud sessions the same way as ChatGPT's, and list them if the website allows it.
 5. Fetch the price and context-window tables from a dated file instead of editing the code.

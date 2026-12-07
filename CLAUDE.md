@@ -86,7 +86,10 @@ The earlier Token Guardian prototype lives on the `archive/guardian-v1` branch; 
   are hashed into the row `id`. Claude's cloud sessions are not read.
 - Packaging: `scripts/package.sh` (`npm run dist`) copies the Electron app from `node_modules`, adds the
   sources, sets `LSUIElement`, ad-hoc signs it and makes a `.dmg` in `dist/` (ignored by git). There is no
-  Apple Developer ID yet, so other Macs need "Open Anyway" once.
+  Apple Developer ID yet, so a copy downloaded in a browser needs "Open Anyway" once. `scripts/install.sh`
+  (the Terminal line in the README) fetches the latest release's `.dmg` with `curl`, which leaves no
+  download mark, and copies the app to `/Applications`: no `sudo`, and it expects the asset name
+  `Token-Guardian-<version>-arm64.dmg` on a `v<version>` tag.
 
 ## Commands
 
